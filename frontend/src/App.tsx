@@ -89,6 +89,7 @@ export default function App() {
   const [filterStatus, setFilterStatus] = useState('all');
   const [mapCenter, setMapCenter] = useState<[number, number]>([37.7749, -122.4194]);
   const [mapZoom, setMapZoom] = useState<number>(10);
+  const [userLocation, setUserLocation] = useState<[number, number] | null>(null);
 
   // Fetch all incidents
   const fetchIncidents = async () => {
@@ -117,6 +118,7 @@ export default function App() {
           const lon = position.coords.longitude;
           setMapCenter([lat, lon]);
           setMapZoom(13);
+          setUserLocation([lat, lon]);
           setNewIncident(prev => ({
             ...prev,
             latitude: lat,
@@ -764,6 +766,7 @@ export default function App() {
                       onSelectIncident={(id) => setSelectedIncidentId(id)}
                       center={mapCenter}
                       zoom={mapZoom}
+                      userLocation={userLocation}
                     />
                   </div>
                 </div>
