@@ -82,11 +82,11 @@ export const IncidentMap: React.FC<IncidentMapProps> = ({
     incidents.forEach((inc) => {
       if (!inc.latitude || !inc.longitude) return;
       
-      // Select color based on severity
-      let markerColor = '#2563eb'; // blue
-      if (inc.severity === 'critical') markerColor = '#dc2626'; // red
-      else if (inc.severity === 'high') markerColor = '#ea580c'; // orange
-      else if (inc.severity === 'medium') markerColor = '#eab308'; // yellow
+      // Select color based on severity (backend returns uppercase)
+      let markerColor = '#2563eb'; // blue default
+      if (inc.severity === 'CRITICAL') markerColor = '#dc2626'; // red
+      else if (inc.severity === 'HIGH') markerColor = '#ea580c'; // orange
+      else if (inc.severity === 'MEDIUM') markerColor = '#eab308'; // yellow
 
       // Create a marker
       const marker = L.marker([inc.latitude, inc.longitude], { icon: DefaultIcon })

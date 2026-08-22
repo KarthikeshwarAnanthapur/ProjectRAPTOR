@@ -121,3 +121,28 @@ async def generate_incident_recommendations(id: int, db: Session = Depends(get_d
     db.commit()
     db.refresh(incident)
     return incident
+
+from pydantic import BaseModel as PydanticBase
+from typing import Optional
+
+class IncidentStatusUpdate(PydanticBase):
+    status: Optional[str] = None
+    priority: Optional[str] = None
+
+@router.patch("/{id}", response_model=schemas.IncidentResponse)
+def update_incident_status(id: int, update: IncidentStatusUpdate, db: Session = Depends(get_db)):
+    """Update incident status — used by operators to Acknowledge, Escalate, or Resolve."""
+    incident = db.query(models.Incident).filter(models.Incident.id == id).first()
+    if not incident:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Incident {id} not found")
+    
+    allowed_statuses = {"active", "acknowledged", "escalated", "resolved"}
+    if update.status and update.status in allowed_statuses:
+        incident.status = update.status
+    if update.priority:
+        incident.priority = update.priority
+    
+    incident.updated_at = datetime.datetime.utcnow()
+    db.commit()
+    db.refresh(incident)
+    return incident
