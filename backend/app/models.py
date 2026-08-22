@@ -24,6 +24,7 @@ class Incident(Base):
     verification_explanation = Column(String, default="Pending evidence analysis.", nullable=True)
     confidence_explanation = Column(String, default="Pending calculation.", nullable=True)
     ai_observations = Column(String, default="{}", nullable=True)
+    recommendation = Column(String, default="{}", nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow, nullable=False)
 

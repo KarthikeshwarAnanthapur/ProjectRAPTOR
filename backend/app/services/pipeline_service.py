@@ -159,6 +159,12 @@ class PipelineService:
         }
         incident.ai_observations = json.dumps(obs_dict)
 
+        # Run RAG Recommendations automatically
+        from .recommendation_service import RecommendationService
+        rec_service = RecommendationService()
+        rec_dict = await rec_service.generate_recommendations(incident_id, db)
+        incident.recommendation = json.dumps(rec_dict)
+
         db.commit()
         db.refresh(incident)
         logger.info(f"Pipeline processing complete for Incident #{incident_id}. Priority: {incident.priority}, Verification: {incident.verification_status}")

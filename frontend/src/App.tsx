@@ -7,7 +7,6 @@ import {
   Upload, 
   Activity, 
   ShieldAlert, 
-  FileText, 
   PlusCircle, 
   Search, 
   CheckCircle2,
@@ -53,6 +52,7 @@ interface Incident {
   verification_explanation?: string;
   confidence_explanation?: string;
   ai_observations?: string;
+  recommendation?: string;
   created_at: string;
   updated_at: string;
   evidence: Evidence[];
@@ -65,6 +65,7 @@ export default function App() {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [refreshingRec, setRefreshingRec] = useState(false);
 
   // Form states for creating incident
   const [newIncident, setNewIncident] = useState({
@@ -159,6 +160,29 @@ export default function App() {
       alert(err.message || 'Error uploading evidence');
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleRefreshRecommendation = async (incidentId: number) => {
+    setRefreshingRec(true);
+    try {
+      const res = await fetch(`${API_BASE}/incidents/${incidentId}/recommend`, {
+        method: 'POST'
+      });
+      if (!res.ok) throw new Error('Failed to refresh recommendations');
+      
+      // Update selectedIncident in UI immediately by fetching fresh list
+      const listRes = await fetch(`${API_BASE}/incidents`);
+      if (listRes.ok) {
+        const data = await listRes.json();
+        setIncidents(data);
+      }
+      
+      alert('RAG Decision Support Recommendations refreshed successfully!');
+    } catch (err: any) {
+      alert(err.message || 'Error refreshing recommendations');
+    } finally {
+      setRefreshingRec(false);
     }
   };
 
@@ -302,6 +326,19 @@ export default function App() {
             try {
               if (selectedIncident.ai_observations) {
                 aiObs = JSON.parse(selectedIncident.ai_observations);
+              }
+            } catch (e) {}
+
+            let ragRec = {
+              summary: "No recommendation generated.",
+              recommendations: ["Ensure local protocols are loaded, and request manual RAG query refresh."],
+              rationale: "",
+              sources: [] as string[],
+              retrieved_chunks: [] as Array<{ document_name: string; section: string; score: number; text: string }>
+            };
+            try {
+              if (selectedIncident.recommendation) {
+                ragRec = JSON.parse(selectedIncident.recommendation);
               }
             } catch (e) {}
 
@@ -457,47 +494,72 @@ export default function App() {
                   </div>
 
                   {/* AI / RAG DECISION SUPPORT PANEL */}
-                  <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm">
-                    <div className="flex items-center gap-2 mb-4">
-                      <ShieldAlert className="w-5 h-5 text-red-600 animate-pulse" />
-                      <h3 className="font-bold text-slate-900">AI Grounded Recommendation (SOP Action Plan)</h3>
+                  <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm space-y-5">
+                    <div className="flex justify-between items-center flex-wrap gap-2 border-b border-slate-100 pb-4">
+                      <div className="flex items-center gap-2">
+                        <ShieldAlert className="w-5 h-5 text-red-600 animate-pulse" />
+                        <h3 className="font-bold text-slate-900">RAG Decision Support Center</h3>
+                      </div>
+                      <button
+                        onClick={() => handleRefreshRecommendation(selectedIncident.id)}
+                        disabled={refreshingRec}
+                        className="px-3 py-1.5 text-xs font-bold bg-slate-900 text-white rounded-lg hover:bg-slate-800 disabled:bg-slate-300 transition-all flex items-center gap-1"
+                      >
+                        {refreshingRec ? "Querying RAG..." : "Refresh RAG Prompt"}
+                      </button>
                     </div>
-                    
+
+                    {/* Grounded synthesis details */}
                     <div className="space-y-4">
-                      <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
-                        <div className="flex items-center gap-2 mb-2">
-                          <span className="text-xs bg-red-600 text-white font-bold px-1.5 py-0.5 rounded">RAG SOP</span>
-                          <span className="text-xs text-slate-500 font-medium">Standard Operating Procedure</span>
+                      <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-4 space-y-3">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs bg-red-600 text-white font-extrabold px-2 py-0.5 rounded tracking-wide uppercase">Grounded SOP</span>
+                          <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider">Suggested response considerations</span>
                         </div>
-                        <ul className="space-y-2 text-sm text-slate-700 list-disc pl-5">
-                          <li>Dispatch local emergency responders immediately to coordinate ({selectedIncident.latitude.toFixed(4)}, {selectedIncident.longitude.toFixed(4)}).</li>
-                          <li>Notify medical services of {selectedIncident.people_reported} potential casualties based on civilian report metrics.</li>
-                          <li>Maintain verification status monitoring and request additional visual feeds.</li>
+                        
+                        <p className="text-xs text-slate-600 font-medium italic mb-2">
+                          {ragRec.summary}
+                        </p>
+
+                        <ul className="space-y-2.5 text-xs text-slate-700 list-disc pl-5">
+                          {ragRec.recommendations.map((rec, i) => (
+                            <li key={i} className="leading-relaxed">
+                              {rec}
+                            </li>
+                          ))}
                         </ul>
+
+                        {ragRec.rationale && (
+                          <div className="text-[11px] text-slate-500 border-t border-slate-200/50 pt-2.5 mt-2">
+                            <strong>Rationale:</strong> {ragRec.rationale}
+                          </div>
+                        )}
                       </div>
 
-                      <div className="border-t border-slate-100 pt-4">
-                        <h4 className="text-xs font-bold text-slate-700 mb-2 flex items-center gap-1.5">
-                          <FileText className="w-4 h-4 text-slate-500" /> Modular AI Service Pipelines
-                        </h4>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                          <div className="p-2.5 rounded-lg border border-slate-100 bg-slate-50/50 flex justify-between">
-                            <span className="font-semibold text-slate-600">Vision Service</span>
-                            <span className="text-emerald-600 font-bold">OpenCV Active</span>
+                      {/* Retrieved Knowledge Base Chunks */}
+                      <div className="space-y-2.5">
+                        <h4 className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Retrieved Knowledge Base Protocols</h4>
+                        {ragRec.retrieved_chunks && ragRec.retrieved_chunks.length > 0 ? (
+                          <div className="space-y-2">
+                            {ragRec.retrieved_chunks.map((chunk, i) => (
+                              <div key={i} className="border border-slate-100 rounded-xl p-3 bg-slate-50/30 text-xs space-y-1.5">
+                                <div className="flex justify-between items-center">
+                                  <span className="font-bold text-slate-800">{chunk.document_name} • {chunk.section}</span>
+                                  <span className="text-[10px] font-black text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-100">
+                                    {chunk.score}% Relevance Match
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-slate-500 leading-relaxed font-mono bg-white p-2 border border-slate-100 rounded-lg max-h-24 overflow-y-auto">
+                                  {chunk.text}
+                                </p>
+                              </div>
+                            ))}
                           </div>
-                          <div className="p-2.5 rounded-lg border border-slate-100 bg-slate-50/50 flex justify-between">
-                            <span className="font-semibold text-slate-600">Speech Service</span>
-                            <span className="text-slate-500 italic">Mock Fallback</span>
+                        ) : (
+                          <div className="text-center py-4 border border-dashed border-slate-200 rounded-xl text-[11px] text-slate-400">
+                            No retrieved protocol sources found. Refresh the RAG prompt to query the knowledge index.
                           </div>
-                          <div className="p-2.5 rounded-lg border border-slate-100 bg-slate-50/50 flex justify-between">
-                            <span className="font-semibold text-slate-600">Verification Service</span>
-                            <span className="text-emerald-600 font-bold">Active Engine</span>
-                          </div>
-                          <div className="p-2.5 rounded-lg border border-slate-100 bg-slate-50/50 flex justify-between">
-                            <span className="font-semibold text-slate-600">LLM Service</span>
-                            <span className="text-emerald-600 font-bold">Groq LLaMA 3</span>
-                          </div>
-                        </div>
+                        )}
                       </div>
                     </div>
                   </div>

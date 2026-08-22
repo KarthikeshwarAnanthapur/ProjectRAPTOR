@@ -98,3 +98,25 @@ def get_incident(id: int, db: Session = Depends(get_db)):
             detail=f"Incident with ID {id} not found"
         )
     return incident
+
+from ..services.recommendation_service import RecommendationService
+
+recommendation_service = RecommendationService()
+
+@router.post("/{id}/recommend", response_model=schemas.IncidentResponse)
+async def generate_incident_recommendations(id: int, db: Session = Depends(get_db)):
+    incident = db.query(models.Incident).filter(models.Incident.id == id).first()
+    if not incident:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Incident with ID {id} not found"
+        )
+    
+    rec_dict = await recommendation_service.generate_recommendations(id, db)
+    
+    # Store recommendation JSON in Incident model
+    import json
+    incident.recommendation = json.dumps(rec_dict)
+    db.commit()
+    db.refresh(incident)
+    return incident

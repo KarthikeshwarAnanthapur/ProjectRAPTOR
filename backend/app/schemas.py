@@ -52,6 +52,7 @@ class IncidentUpdate(BaseModel):
     verification_explanation: Optional[str] = None
     confidence_explanation: Optional[str] = None
     ai_observations: Optional[str] = None
+    recommendation: Optional[str] = None
 
 class IncidentResponse(IncidentBase):
     id: int
@@ -68,6 +69,7 @@ class IncidentResponse(IncidentBase):
     verification_explanation: Optional[str]
     confidence_explanation: Optional[str]
     ai_observations: Optional[str]
+    recommendation: Optional[str]
     created_at: datetime
     updated_at: datetime
     evidence: List[EvidenceResponse] = []
