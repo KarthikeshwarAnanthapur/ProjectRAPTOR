@@ -983,24 +983,30 @@ export default function App() {
                   <div className="grid grid-cols-3 gap-2 mb-2">
                     <button 
                       type="button"
-                      onClick={() => setNewIncident({...newIncident, latitude: 37.7749, longitude: -122.4194})}
-                      className="border border-slate-200 hover:bg-slate-50 p-2 rounded-lg text-[10px] font-semibold text-slate-600"
+                      onClick={() => {
+                        if (userLocation) {
+                          setNewIncident({...newIncident, latitude: userLocation[0], longitude: userLocation[1]});
+                        } else {
+                          alert("GPS location currently unavailable. Verify browser permissions.");
+                        }
+                      }}
+                      className="border border-slate-200 hover:bg-slate-550 hover:bg-slate-50 p-2 rounded-lg text-[10px] font-semibold text-slate-600"
                     >
-                      San Francisco
+                      Current Location
                     </button>
                     <button 
                       type="button"
-                      onClick={() => setNewIncident({...newIncident, latitude: 40.7128, longitude: -74.0060})}
+                      onClick={() => setNewIncident({...newIncident, latitude: 17.3850, longitude: 78.4867})}
                       className="border border-slate-200 hover:bg-slate-50 p-2 rounded-lg text-[10px] font-semibold text-slate-600"
                     >
-                      New York City
+                      Hyderabad
                     </button>
                     <button 
                       type="button"
-                      onClick={() => setNewIncident({...newIncident, latitude: 51.5074, longitude: -0.1278})}
+                      onClick={() => setNewIncident({...newIncident, latitude: 12.9716, longitude: 77.5946})}
                       className="border border-slate-200 hover:bg-slate-50 p-2 rounded-lg text-[10px] font-semibold text-slate-600"
                     >
-                      London
+                      Bangalore
                     </button>
                   </div>
                   
