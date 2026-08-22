@@ -91,6 +91,9 @@ async def upload_evidence(
     db.refresh(db_evidence)
     
     # Execute the pipeline to run perception and re-calculate threat levels
+    from ..services.timeline_service import TimelineService
+    timeline_service = TimelineService()
+    timeline_service.record_evidence_uploaded(db, id, evidence_type, source)
     await pipeline_service.run_pipeline_for_incident(id, db)
     
     db.refresh(db_evidence)

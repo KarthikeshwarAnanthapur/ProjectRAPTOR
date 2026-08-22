@@ -11,6 +11,9 @@ from .verification_service import VerificationService
 from .confidence_service import ConfidenceService
 from .severity_service import SeverityService
 from .priority_service import PriorityService
+from .timeline_service import TimelineService
+from .claim_service import ClaimService
+from .deduplication_service import DeduplicationService
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +27,9 @@ class PipelineService:
         self.confidence = ConfidenceService()
         self.severity = SeverityService()
         self.priority = PriorityService()
+        self.timeline = TimelineService()
+        self.claims = ClaimService()
+        self.dedup = DeduplicationService()
 
     async def run_pipeline_for_incident(self, incident_id: int, db: Session) -> models.Incident:
         logger.info(f"Running intelligence pipeline for incident #{incident_id}")
@@ -139,7 +145,17 @@ class PipelineService:
             severity_result["severity"], incident.possible_trapped, verification_result["verification_status"]
         )
 
-        # 8. Update database incident record
+        # 8. Update database incident record — track previous state for What-Changed
+        old_severity = incident.severity
+        old_confidence = incident.confidence
+        old_priority = incident.priority
+        old_people = incident.people_detected
+
+        incident.previous_severity = old_severity
+        incident.previous_confidence = old_confidence
+        incident.previous_priority = old_priority
+        incident.previous_people_detected = old_people
+
         incident.people_detected = max_people_detected
         incident.verification_status = verification_result["verification_status"]
         incident.verification_explanation = verification_result["explanation"]
@@ -165,15 +181,49 @@ class PipelineService:
         }
         incident.ai_observations = json.dumps(obs_dict)
 
-        # Run RAG Recommendations automatically
+        # 9. Run RAG Recommendations automatically
         from .recommendation_service import RecommendationService
         rec_service = RecommendationService()
         rec_dict = await rec_service.generate_recommendations(incident_id, db)
         incident.recommendation = json.dumps(rec_dict)
 
         db.commit()
+
+        # 10. Extract and verify claims (V2)
+        try:
+            extracted_claims = self.claims.extract_and_verify_claims(
+                incident, evidence_list, obs_dict, db
+            )
+            if extracted_claims:
+                self.timeline.record_claims_extracted(db, incident_id, len(extracted_claims))
+        except Exception as e:
+            logger.error(f"Claim extraction failed: {e}")
+
+        # 11. Record severity escalation in timeline if changed
+        if old_severity and old_severity != incident.severity:
+            escalation_reason = f"New evidence changed severity from {old_severity} to {incident.severity}."
+            incident.escalation_reason = escalation_reason
+            self.timeline.record_severity_change(db, incident_id, old_severity, incident.severity, escalation_reason)
+            db.commit()
+
+        # 12. Record RAG retrieval in timeline
+        chunk_count = len(rec_dict.get("retrieved_chunks", []))
+        if chunk_count > 0:
+            self.timeline.record_rag_retrieved(db, incident_id, chunk_count)
+
+        # 13. Record pipeline analysis event in timeline
+        self.timeline.record_pipeline_analyzed(db, incident_id, incident.severity, incident.confidence)
+
+        # 14. Run deduplication (V2)
+        try:
+            dedup_count = self.dedup.link_duplicates(incident, db)
+            if dedup_count > 0:
+                self.timeline.record_dedup_linked(db, incident_id, dedup_count)
+        except Exception as e:
+            logger.error(f"Deduplication failed: {e}")
+
         db.refresh(incident)
-        logger.info(f"Pipeline processing complete for Incident #{incident_id}. Priority: {incident.priority}, Verification: {incident.verification_status}")
+        logger.info(f"Pipeline V2 complete for Incident #{incident_id}. Priority: {incident.priority}, Verification: {incident.verification_status}")
         
         return incident
 

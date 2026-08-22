@@ -15,11 +15,18 @@ import {
   Compass,
   ArrowRight,
   RefreshCw,
-  Eye
+  Eye,
+  GitCompare,
+  ShieldCheck,
+  Truck
 } from 'lucide-react';
 import { IncidentMap } from './components/IncidentMap';
+import { ClaimsPanel } from './components/ClaimsPanel';
+import { IncidentTimeline } from './components/IncidentTimeline';
+import { ResourcePanel } from './components/ResourcePanel';
+import { WhatChangedPanel } from './components/WhatChangedPanel';
 
-const API_BASE = 'http://localhost:8000/api';
+const API_BASE = 'http://127.0.0.1:8000/api';
 
 // Interface definitions
 interface Evidence {
@@ -30,7 +37,28 @@ interface Evidence {
   source: string;
   analysis: string;
   confidence: number;
+  content_summary?: string;
+  reliability_score?: number;
   created_at: string;
+}
+
+interface Claim {
+  id: number;
+  text: string;
+  status: string;
+  confidence: number;
+  supporting_evidence: string;
+  contradicting_evidence: string;
+  source_count: number;
+  explanation: string | null;
+}
+
+interface TimelineEvent {
+  id: number;
+  event_type: string;
+  title: string;
+  description: string | null;
+  timestamp: string;
 }
 
 interface Incident {
@@ -54,14 +82,24 @@ interface Incident {
   ai_observations?: string;
   recommendation?: string;
   demo_mode?: boolean;
+  // V2 fields
+  previous_severity?: string;
+  previous_confidence?: number;
+  previous_priority?: string;
+  report_count?: number;
+  escalation_reason?: string;
   created_at: string;
   updated_at: string;
   evidence: Evidence[];
+  claims?: Claim[];
+  timeline_events?: TimelineEvent[];
 }
 
 export default function App() {
   const [view, setView] = useState<'dashboard' | 'incidents' | 'submit'>('dashboard');
   const [selectedIncidentId, setSelectedIncidentId] = useState<number | null>(null);
+  // V2: Active tab in incident detail view
+  const [incidentTab, setIncidentTab] = useState<'overview' | 'claims' | 'timeline' | 'resources' | 'changes'>('overview');
   
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [loading, setLoading] = useState(true);
@@ -148,6 +186,7 @@ export default function App() {
       setIncidents([created, ...incidents]);
       setView('dashboard');
       setSelectedIncidentId(created.id);
+      setIncidentTab('overview'); // reset tab on new incident
       setNewIncident({
         incident_type: 'Fire',
         description: '',
@@ -231,6 +270,508 @@ export default function App() {
     return matchesSearch && matchesSeverity && matchesStatus;
   });
 
+  const renderIncidentDetails = () => {
+    if (!selectedIncident) return null;
+    let aiObs = {
+      fire_detected: false,
+      smoke_detected: false,
+      people_detected: 0,
+      vehicles_detected: 0,
+      location_details: "unknown",
+      evacuation_observed: false,
+      confidence_factors: [] as string[],
+      verification_conflicts: [] as string[]
+    };
+    try {
+      if (selectedIncident.ai_observations) {
+        aiObs = JSON.parse(selectedIncident.ai_observations);
+      }
+    } catch (e) {}
+
+    let ragRec = {
+      summary: "No recommendation generated.",
+      recommendations: ["Ensure local protocols are loaded, and request manual RAG query refresh."],
+      rationale: "",
+      sources: [] as string[],
+      retrieved_chunks: [] as Array<{ document_name: string; section: string; score: number; text: string }>
+    };
+    try {
+      if (selectedIncident.recommendation) {
+        ragRec = JSON.parse(selectedIncident.recommendation);
+      }
+    } catch (e) {}
+
+    return (
+      <div className="space-y-4">
+        {/* V2 Tab Navigation */}
+        <div className="flex gap-1 bg-white border border-slate-200/80 rounded-2xl p-1.5 shadow-sm overflow-x-auto">
+          {([
+            { key: 'overview', label: 'Intelligence Report', icon: <Activity className="w-3.5 h-3.5" /> },
+            { key: 'claims', label: `Claims (${(selectedIncident.claims || []).length})`, icon: <ShieldCheck className="w-3.5 h-3.5" /> },
+            { key: 'timeline', label: `Timeline (${(selectedIncident.timeline_events || []).length})`, icon: <Clock className="w-3.5 h-3.5" /> },
+            { key: 'resources', label: 'Resources', icon: <Truck className="w-3.5 h-3.5" /> },
+            { key: 'changes', label: 'What Changed', icon: <GitCompare className="w-3.5 h-3.5" /> },
+          ] as const).map(tab => (
+            <button
+              key={tab.key}
+              onClick={() => setIncidentTab(tab.key)}
+              className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+                incidentTab === tab.key
+                  ? 'bg-slate-900 text-white shadow-sm'
+                  : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              {tab.icon}
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {/* TAB: OVERVIEW */}
+        {incidentTab === 'overview' && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {/* Left Column: Details & AI recommendations */}
+            <div className="lg:col-span-2 space-y-6">
+              <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm">
+                <div className="flex justify-between items-start gap-4 mb-6">
+                  <div>
+                    <div className="flex items-center gap-3 flex-wrap">
+                      <h2 className="text-2xl font-bold text-slate-900">{selectedIncident.incident_type}</h2>
+                      <span className={`px-2.5 py-0.5 text-xs font-bold uppercase rounded-full ${
+                        selectedIncident.severity === 'CRITICAL' ? 'bg-red-100 text-red-700 border border-red-200 animate-pulse' :
+                        selectedIncident.severity === 'HIGH' ? 'bg-orange-100 text-orange-700 border border-orange-200' :
+                        selectedIncident.severity === 'MEDIUM' ? 'bg-yellow-100 text-yellow-800 border border-yellow-200' :
+                        'bg-blue-100 text-blue-700 border border-blue-200'
+                      }`}>
+                        {selectedIncident.severity}
+                      </span>
+                      <span className="px-2.5 py-0.5 text-xs font-bold uppercase rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                        {selectedIncident.status}
+                      </span>
+                      {selectedIncident.demo_mode && (
+                        <span className="px-2.5 py-0.5 text-xs font-black uppercase rounded-full bg-slate-950 text-white border border-slate-900 animate-pulse tracking-wide">
+                          DEMO MODE ACTIVE
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-400 mt-1 flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5" /> Registered: {new Date(selectedIncident.created_at).toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="flex flex-col items-end gap-2">
+                    <button 
+                      onClick={() => setSelectedIncidentId(null)}
+                      className="px-4 py-2 text-xs font-bold text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
+                    >
+                      Back to Dashboard
+                    </button>
+                    {/* Human Operator Action Buttons */}
+                    <div className="flex gap-2">
+                      <button
+                        onClick={async () => {
+                          await fetch(`${API_BASE}/incidents/${selectedIncident.id}`, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({status:'acknowledged'}) }).catch(()=>{});
+                          fetchIncidents();
+                        }}
+                        className="px-3 py-1.5 text-[10px] font-black uppercase tracking-wide bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-all"
+                      >Acknowledge</button>
+                      <button
+                        onClick={async () => {
+                          await fetch(`${API_BASE}/incidents/${selectedIncident.id}`, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({status:'escalated'}) }).catch(()=>{});
+                          fetchIncidents();
+                        }}
+                        className="px-3 py-1.5 text-[10px] font-black uppercase tracking-wide bg-orange-500 text-white rounded-lg hover:bg-orange-600 transition-all"
+                      >Escalate</button>
+                      <button
+                        onClick={async () => {
+                          await fetch(`${API_BASE}/incidents/${selectedIncident.id}`, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({status:'resolved'}) }).catch(()=>{});
+                          fetchIncidents();
+                        }}
+                        className="px-3 py-1.5 text-[10px] font-black uppercase tracking-wide bg-slate-900 text-white rounded-lg hover:bg-slate-700 transition-all"
+                      >Resolve</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                  <div>
+                    <h4 className="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-1">Description</h4>
+                    <p className="text-slate-700 bg-slate-50/80 border border-slate-100 rounded-xl p-4 text-sm leading-relaxed">
+                      {selectedIncident.description || 'No description provided.'}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-2">
+                    <div className="border border-slate-100 rounded-xl p-3 bg-slate-50/30">
+                      <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Trapped Status</span>
+                      <span className={`text-xs font-bold flex items-center gap-1 ${selectedIncident.possible_trapped ? 'text-red-600' : 'text-slate-600'}`}>
+                        {selectedIncident.possible_trapped ? 'Yes (Suspected)' : 'None Detected'}
+                      </span>
+                    </div>
+                    <div className="border border-slate-100 rounded-xl p-3 bg-slate-50/30">
+                      <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">People Reported</span>
+                      <span className="text-xs font-bold text-slate-800">{selectedIncident.people_reported}</span>
+                    </div>
+                    <div className="border border-slate-100 rounded-xl p-3 bg-slate-50/30">
+                      <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">AI Detected</span>
+                      <span className="text-xs font-bold text-slate-800">{selectedIncident.people_detected}</span>
+                    </div>
+                    <div className="border border-slate-100 rounded-xl p-3 bg-slate-50/30">
+                      <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Severity Score</span>
+                      <span className="text-xs font-bold text-slate-800">{selectedIncident.severity_score.toFixed(2)}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* AI PIPELINE METRICS: VERIFICATION, CONFIDENCE, PRIORITY */}
+              <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm grid grid-cols-1 md:grid-cols-3 gap-6">
+                {/* Verification */}
+                <div className="space-y-2 border-r md:border-r-0 border-slate-100 md:pr-4">
+                  <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Verification Engine</span>
+                  <span className={`px-2.5 py-1 text-xs font-bold uppercase rounded border inline-block ${
+                    selectedIncident.verification_status === 'SUPPORTED' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                    selectedIncident.verification_status === 'PARTIALLY_VERIFIED' ? 'bg-yellow-50 text-yellow-800 border-yellow-200' :
+                    selectedIncident.verification_status === 'CONFLICTING' ? 'bg-red-50 text-red-700 border-red-200 animate-pulse' :
+                    selectedIncident.verification_status === 'LOW_CONFIDENCE' ? 'bg-orange-50 text-orange-700 border-orange-200' :
+                    'bg-slate-50 text-slate-600 border-slate-200'
+                  }`}>
+                    {selectedIncident.verification_status}
+                  </span>
+                  <p className="text-[11px] text-slate-600 leading-relaxed mt-2 bg-slate-50/50 p-2.5 border border-slate-100 rounded-lg">
+                    {selectedIncident.verification_explanation || "Pending evidence upload verification."}
+                  </p>
+                </div>
+
+                {/* Confidence */}
+                <div className="space-y-2 border-r md:border-r-0 border-slate-100 md:pr-4">
+                  <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Confidence Rating</span>
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 bg-slate-100 h-2 rounded-full overflow-hidden">
+                      <div 
+                        className="bg-slate-900 h-full rounded-full transition-all duration-500" 
+                        style={{ width: `${Math.round(selectedIncident.confidence * 100)}%` }}
+                      />
+                    </div>
+                    <span className="text-sm font-bold text-slate-950">{Math.round(selectedIncident.confidence * 100)}%</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-normal mt-1 bg-slate-50/50 p-2.5 border border-slate-100 rounded-lg">
+                    {selectedIncident.confidence_explanation || "No confidence rating computed yet."}
+                  </p>
+                </div>
+
+                {/* Dispatch Priority */}
+                <div className="space-y-2">
+                  <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Dispatch Priority Code</span>
+                  <span className={`px-2.5 py-1 text-xs font-bold uppercase rounded border inline-block ${
+                    selectedIncident.priority === 'P1' ? 'bg-red-600 text-white border-red-700 font-black' :
+                    selectedIncident.priority === 'P2' ? 'bg-orange-500 text-white border-orange-600' :
+                    'bg-slate-900 text-white border-slate-950'
+                  }`}>
+                    {selectedIncident.priority || "PENDING"}
+                  </span>
+                  <p className="text-[11px] text-slate-600 leading-relaxed mt-2 bg-slate-50/50 p-2.5 border border-slate-100 rounded-lg">
+                    {selectedIncident.priority === 'P1' ? "Immediate dispatch: life safety threat suspected." :
+                     selectedIncident.priority === 'P2' ? "High priority: deploy rapid support responders." :
+                     "Routine dispatch: deploy monitor unit for situational check."}
+                  </p>
+                </div>
+              </div>
+
+              {/* AI OBSERVATIONS FEED */}
+              <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm">
+                <h3 className="font-bold text-slate-900 mb-4 flex items-center gap-2">
+                  <Compass className="w-5 h-5 text-slate-600" /> Perception Engine — Extracted Observations
+                </h3>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
+                  <div className="border border-slate-100 rounded-xl p-3.5 bg-slate-50/50 flex flex-col justify-between">
+                    <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Fire Status</span>
+                    <span className={`text-xs font-bold ${aiObs.fire_detected ? 'text-red-600' : 'text-slate-500'}`}>
+                      {aiObs.fire_detected ? "🔥 Active Flames" : "No Flames"}
+                    </span>
+                  </div>
+                  <div className="border border-slate-100 rounded-xl p-3.5 bg-slate-50/50 flex flex-col justify-between">
+                    <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Smoke Status</span>
+                    <span className={`text-xs font-bold ${aiObs.smoke_detected ? 'text-orange-600 animate-pulse' : 'text-slate-500'}`}>
+                      {aiObs.smoke_detected ? "💨 Toxic Plumes" : "No Smoke"}
+                    </span>
+                  </div>
+                  <div className="border border-slate-100 rounded-xl p-3.5 bg-slate-50/50 flex flex-col justify-between">
+                    <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Evacuation</span>
+                    <span className="text-xs font-bold text-slate-800">
+                      {aiObs.evacuation_observed ? "🚶 Active Evac" : "Static Scene"}
+                    </span>
+                  </div>
+                  <div className="border border-slate-100 rounded-xl p-3.5 bg-slate-50/50 flex flex-col justify-between">
+                    <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Target Location</span>
+                    <span className="text-xs font-bold text-slate-800 truncate uppercase">
+                      {aiObs.location_details || "N/A"}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Severity Factor Breakdown */}
+                <div className="border-t border-slate-100 pt-4">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-2">Severity Factor Breakdown — {selectedIncident.severity}</span>
+                  <div className="space-y-1.5">
+                    {aiObs.fire_detected && (
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="text-slate-600">🔥 Active fire / toxic smoke confirmed</span>
+                        <span className="font-black text-red-600">+30 pts</span>
+                      </div>
+                    )}
+                    {aiObs.smoke_detected && !aiObs.fire_detected && (
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="text-slate-600">💨 Heavy smoke detected</span>
+                        <span className="font-black text-orange-600">+15 pts</span>
+                      </div>
+                    )}
+                    {selectedIncident.possible_trapped && (
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="text-slate-600">🚨 Possible trapped individuals reported</span>
+                        <span className="font-black text-red-600">+35 pts</span>
+                      </div>
+                    )}
+                    {selectedIncident.people_detected > 5 && (
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="text-slate-600">👥 Multiple people affected ({selectedIncident.people_detected} detected)</span>
+                        <span className="font-black text-orange-500">+15 pts</span>
+                      </div>
+                    )}
+                    {aiObs.verification_conflicts && aiObs.verification_conflicts.length > 0 && (
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="text-slate-600">⚠️ Evidence conflicts detected ({aiObs.verification_conflicts.length})</span>
+                        <span className="font-black text-yellow-600">−20 pts confidence</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between items-center text-xs border-t border-slate-100 pt-1.5 mt-1">
+                      <span className="font-bold text-slate-900">Final Severity Score</span>
+                      <span className="font-black text-slate-900">{(selectedIncident.severity_score * 100).toFixed(0)} / 100 → {selectedIncident.severity}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Contradiction Flags */}
+                {aiObs.verification_conflicts && aiObs.verification_conflicts.length > 0 && (
+                  <div className="mt-3 border-t border-slate-100 pt-3">
+                    <span className="text-[10px] uppercase font-bold text-red-500 tracking-wider block mb-2">⚠️ Detected Evidence Contradictions</span>
+                    <div className="space-y-1.5">
+                      {aiObs.verification_conflicts.map((conflict: string, i: number) => (
+                        <div key={i} className="text-[11px] text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+                          {conflict}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* AI / RAG DECISION SUPPORT PANEL */}
+              <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm space-y-5">
+                <div className="flex justify-between items-center flex-wrap gap-2 border-b border-slate-100 pb-4">
+                  <div className="flex items-center gap-2">
+                    <ShieldAlert className="w-5 h-5 text-red-600 animate-pulse" />
+                    <h3 className="font-bold text-slate-900">RAG Decision Support Center</h3>
+                  </div>
+                  <button
+                    onClick={() => handleRefreshRecommendation(selectedIncident.id)}
+                    disabled={refreshingRec}
+                    className="px-3 py-1.5 text-xs font-bold bg-slate-900 text-white rounded-lg hover:bg-slate-800 disabled:bg-slate-300 transition-all flex items-center gap-1"
+                  >
+                    {refreshingRec ? "Querying RAG..." : "Refresh RAG Prompt"}
+                  </button>
+                </div>
+
+                {/* Grounded synthesis details */}
+                <div className="space-y-4">
+                  <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-4 space-y-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs bg-red-600 text-white font-extrabold px-2 py-0.5 rounded tracking-wide uppercase">Grounded SOP</span>
+                      <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider">Suggested response considerations</span>
+                    </div>
+                    
+                    <p className="text-xs text-slate-600 font-medium italic mb-2">
+                      {ragRec.summary}
+                    </p>
+
+                    <ul className="space-y-2.5 text-xs text-slate-700 list-disc pl-5">
+                      {ragRec.recommendations.map((rec, i) => (
+                        <li key={i} className="leading-relaxed">
+                          {rec}
+                        </li>
+                      ))}
+                    </ul>
+
+                    {ragRec.rationale && (
+                      <div className="text-[11px] text-slate-500 border-t border-slate-200/50 pt-2.5 mt-2">
+                        <strong>Rationale:</strong> {ragRec.rationale}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Retrieved Knowledge Base Chunks */}
+                  <div className="space-y-2.5">
+                    <h4 className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Retrieved Knowledge Base Protocols</h4>
+                    {ragRec.retrieved_chunks && ragRec.retrieved_chunks.length > 0 ? (
+                      <div className="space-y-2">
+                        {ragRec.retrieved_chunks.map((chunk, i) => (
+                          <div key={i} className="border border-slate-100 rounded-xl p-3 bg-slate-50/30 text-xs space-y-1.5">
+                            <div className="flex justify-between items-center">
+                              <span className="font-bold text-slate-800">{chunk.document_name} • {chunk.section}</span>
+                              <span className="text-[10px] font-black text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-100">
+                                {chunk.score}% Relevance Match
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 leading-relaxed font-mono bg-white p-2 border border-slate-100 rounded-lg max-h-24 overflow-y-auto">
+                              {chunk.text}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-center py-4 border border-dashed border-slate-200 rounded-xl text-[11px] text-slate-400">
+                        No retrieved protocol sources found. Refresh the RAG prompt to query the knowledge index.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Column: Map, Evidence Upload, Evidence list */}
+            <div className="space-y-6">
+              {/* Micro map container */}
+              <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm h-64">
+                <IncidentMap 
+                  incidents={[selectedIncident]} 
+                  center={[selectedIncident.latitude, selectedIncident.longitude]}
+                  zoom={14}
+                />
+              </div>
+
+              {/* Evidence Attachments Panel */}
+              <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm">
+                <h3 className="font-bold text-slate-900 mb-4 flex items-center gap-2">
+                  <HardDrive className="w-4.5 h-4.5 text-slate-500" /> Evidence Attachments ({selectedIncident.evidence.length})
+                </h3>
+
+                {selectedIncident.evidence.length === 0 ? (
+                  <div className="text-center py-6 border-2 border-dashed border-slate-200 rounded-xl">
+                    <span className="text-xs text-slate-400 block mb-1">No evidence attached yet</span>
+                    <span className="text-[10px] text-slate-300">Upload images, video, audio or reports below.</span>
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-72 overflow-y-auto mb-4">
+                    {selectedIncident.evidence.map((ev) => {
+                      let parsedAnalysis: Record<string, any> = { original_filename: 'File' };
+                      try {
+                        if (ev.analysis) parsedAnalysis = JSON.parse(ev.analysis);
+                      } catch {}
+                      const fname = parsedAnalysis.original_filename || ev.file_path.split('/').pop();
+
+                      return (
+                        <details key={ev.id} className="border border-slate-100 rounded-xl bg-slate-50/30 text-xs group">
+                          <summary className="p-3 flex items-center justify-between gap-3 cursor-pointer list-none">
+                            <div className="min-w-0 flex items-center gap-2">
+                              <span className={`shrink-0 px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                                ev.type === 'image' ? 'bg-blue-100 text-blue-700' :
+                                ev.type === 'video' ? 'bg-purple-100 text-purple-700' :
+                                ev.type === 'audio' ? 'bg-emerald-100 text-emerald-700' :
+                                'bg-slate-100 text-slate-600'
+                              }`}>{ev.type}</span>
+                              <span className="font-bold text-slate-700 truncate">{fname}</span>
+                            </div>
+                            <div className="shrink-0 flex items-center gap-2">
+                              {ev.type === 'image' && (
+                                <a href={`${window.location.protocol}//${window.location.hostname || '127.0.0.1'}:8000${ev.file_path}`} target="_blank" rel="noreferrer"
+                                  className="text-blue-600 hover:text-blue-700 font-semibold flex items-center gap-0.5" onClick={e=>e.stopPropagation()}>
+                                  <Eye className="w-3 h-3" /> View
+                                </a>
+                              )}
+                              <span className="text-[9px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded">CONF {(ev.confidence * 100).toFixed(0)}%</span>
+                              <span className="text-[10px] text-slate-400">▼</span>
+                            </div>
+                          </summary>
+                        </details>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Upload Evidence Form */}
+                <form onSubmit={handleUploadEvidence} className="border-t border-slate-100 pt-4 space-y-3">
+                  <h4 className="text-xs font-bold text-slate-700">Attach New Evidence</h4>
+                  
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Source</label>
+                    <select 
+                      value={uploadSource} 
+                      onChange={(e) => setUploadSource(e.target.value)}
+                      className="w-full text-xs border border-slate-200 rounded-lg p-2 bg-white"
+                    >
+                      <option value="Civilian Upload">Civilian Upload</option>
+                      <option value="Operator Feed">Operator Feed</option>
+                      <option value="Aerial Drone">Aerial Drone</option>
+                      <option value="Responder Bodycam">Responder Bodycam</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Select File</label>
+                    <input 
+                      type="file" 
+                      required
+                      onChange={(e) => {
+                        if (e.target.files && e.target.files[0]) {
+                          setUploadFile(e.target.files[0]);
+                        }
+                      }}
+                      className="w-full text-xs text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
+                    />
+                  </div>
+
+                  <button 
+                    type="submit" 
+                    disabled={uploading}
+                    className="w-full bg-slate-900 hover:bg-slate-800 text-white py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5"
+                  >
+                    {uploading ? (
+                      <>Uploading...</>
+                    ) : (
+                      <>
+                        <Upload className="w-3.5 h-3.5" />
+                        Upload Evidence
+                      </>
+                    )}
+                  </button>
+                </form>
+              </div>
+            </div>
+          </div>
+        )} {/* End TAB: overview */}
+
+        {/* TAB: CLAIMS */}
+        {incidentTab === 'claims' && (
+          <ClaimsPanel incidentId={selectedIncident.id} apiBase={API_BASE} />
+        )}
+
+        {/* TAB: TIMELINE */}
+        {incidentTab === 'timeline' && (
+          <IncidentTimeline incidentId={selectedIncident.id} apiBase={API_BASE} />
+        )}
+
+        {/* TAB: RESOURCES */}
+        {incidentTab === 'resources' && (
+          <ResourcePanel incidentId={selectedIncident.id} apiBase={API_BASE} />
+        )}
+
+        {/* TAB: WHAT CHANGED */}
+        {incidentTab === 'changes' && (
+          <WhatChangedPanel incidentId={selectedIncident.id} apiBase={API_BASE} />
+        )}
+      </div>
+    );
+  };
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-slate-50 gap-3">
@@ -247,12 +788,8 @@ export default function App() {
         <div>
           {/* RAPTOR Logo */}
           <div className="p-6 border-b border-slate-100 flex items-center gap-3">
-            <div className="bg-slate-950 text-white p-2.5 rounded-xl shadow-sm">
-              {/* Sleek Minimalist Geometric Velociraptor Dinosaur Head Profile */}
-              <svg className="w-5 h-5 fill-none stroke-current" strokeWidth="2.5" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M3 14c2.5-1.5 5.5-2 8.5-1.5 1.5.3 3 .8 4.5 1.5 2 1 4 2 6 .5.5-1.5.5-3.5 0-5s-2-2.5-3.5-3c-3-1-6.5-1.5-9.5-1-2 .3-4 .8-5.5 2.5C2.5 9.5 2 11.5 3 14z" />
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 7.5a1 1 0 100-2 1 1 0 000 2zM15 15.5l-4-2" />
-              </svg>
+            <div className="bg-white p-1 rounded-2xl shadow-sm flex items-center justify-center border border-slate-200 overflow-hidden shrink-0">
+              <img src="/raptor_logo.png" alt="RAPTOR Logo" className="w-8 h-8 rounded-xl object-contain" />
             </div>
             <div>
               <h1 className="font-black text-xl tracking-wider text-slate-900 leading-none">RAPTOR</h1>
@@ -339,469 +876,9 @@ export default function App() {
 
         <div className="p-8 space-y-6 max-w-7xl w-full mx-auto">
           {/* Main Views Router */}
-          {selectedIncident ? (() => {
-            let aiObs = {
-              fire_detected: false,
-              smoke_detected: false,
-              people_detected: 0,
-              vehicles_detected: 0,
-              location_details: "unknown",
-              evacuation_observed: false,
-              confidence_factors: [] as string[],
-              verification_conflicts: [] as string[]
-            };
-            try {
-              if (selectedIncident.ai_observations) {
-                aiObs = JSON.parse(selectedIncident.ai_observations);
-              }
-            } catch (e) {}
-
-            let ragRec = {
-              summary: "No recommendation generated.",
-              recommendations: ["Ensure local protocols are loaded, and request manual RAG query refresh."],
-              rationale: "",
-              sources: [] as string[],
-              retrieved_chunks: [] as Array<{ document_name: string; section: string; score: number; text: string }>
-            };
-            try {
-              if (selectedIncident.recommendation) {
-                ragRec = JSON.parse(selectedIncident.recommendation);
-              }
-            } catch (e) {}
-
-            return (
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Left Column: Details & AI recommendations */}
-                <div className="lg:col-span-2 space-y-6">
-                  <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm">
-                    <div className="flex justify-between items-start gap-4 mb-6">
-                      <div>
-                        <div className="flex items-center gap-3 flex-wrap">
-                          <h2 className="text-2xl font-bold text-slate-900">{selectedIncident.incident_type}</h2>
-                          <span className={`px-2.5 py-0.5 text-xs font-bold uppercase rounded-full ${
-                            selectedIncident.severity === 'CRITICAL' ? 'bg-red-100 text-red-700 border border-red-200 animate-pulse' :
-                            selectedIncident.severity === 'HIGH' ? 'bg-orange-100 text-orange-700 border border-orange-200' :
-                            selectedIncident.severity === 'MEDIUM' ? 'bg-yellow-100 text-yellow-800 border border-yellow-200' :
-                            'bg-blue-100 text-blue-700 border border-blue-200'
-                          }`}>
-                            {selectedIncident.severity}
-                          </span>
-                          <span className="px-2.5 py-0.5 text-xs font-bold uppercase rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-                            {selectedIncident.status}
-                          </span>
-                          {selectedIncident.demo_mode && (
-                            <span className="px-2.5 py-0.5 text-xs font-black uppercase rounded-full bg-slate-950 text-white border border-slate-900 animate-pulse tracking-wide">
-                              DEMO MODE ACTIVE
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-slate-400 mt-1 flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5" /> Registered: {new Date(selectedIncident.created_at).toLocaleString()}
-                        </p>
-                      </div>
-                      <div className="flex flex-col items-end gap-2">
-                        <button 
-                          onClick={() => setSelectedIncidentId(null)}
-                          className="px-4 py-2 text-xs font-bold text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
-                        >
-                          Back to Dashboard
-                        </button>
-                        {/* Human Operator Action Buttons */}
-                        <div className="flex gap-2">
-                          <button
-                            onClick={async () => {
-                              await fetch(`${API_BASE}/incidents/${selectedIncident.id}`, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({status:'acknowledged'}) }).catch(()=>{});
-                              fetchIncidents();
-                            }}
-                            className="px-3 py-1.5 text-[10px] font-black uppercase tracking-wide bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-all"
-                          >Acknowledge</button>
-                          <button
-                            onClick={async () => {
-                              await fetch(`${API_BASE}/incidents/${selectedIncident.id}`, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({status:'escalated'}) }).catch(()=>{});
-                              fetchIncidents();
-                            }}
-                            className="px-3 py-1.5 text-[10px] font-black uppercase tracking-wide bg-orange-500 text-white rounded-lg hover:bg-orange-600 transition-all"
-                          >Escalate</button>
-                          <button
-                            onClick={async () => {
-                              await fetch(`${API_BASE}/incidents/${selectedIncident.id}`, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({status:'resolved'}) }).catch(()=>{});
-                              fetchIncidents();
-                            }}
-                            className="px-3 py-1.5 text-[10px] font-black uppercase tracking-wide bg-slate-900 text-white rounded-lg hover:bg-slate-700 transition-all"
-                          >Resolve</button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="space-y-4">
-                      <div>
-                        <h4 className="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-1">Description</h4>
-                        <p className="text-slate-700 bg-slate-50/80 border border-slate-100 rounded-xl p-4 text-sm leading-relaxed">
-                          {selectedIncident.description || 'No description provided.'}
-                        </p>
-                      </div>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-2">
-                        <div className="border border-slate-100 rounded-xl p-3 bg-slate-50/30">
-                          <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Trapped Status</span>
-                          <span className={`text-xs font-bold flex items-center gap-1 ${selectedIncident.possible_trapped ? 'text-red-600' : 'text-slate-600'}`}>
-                            {selectedIncident.possible_trapped ? 'Yes (Suspected)' : 'None Detected'}
-                          </span>
-                        </div>
-                        <div className="border border-slate-100 rounded-xl p-3 bg-slate-50/30">
-                          <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">People Reported</span>
-                          <span className="text-xs font-bold text-slate-800">{selectedIncident.people_reported}</span>
-                        </div>
-                        <div className="border border-slate-100 rounded-xl p-3 bg-slate-50/30">
-                          <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">AI Detected</span>
-                          <span className="text-xs font-bold text-slate-800">{selectedIncident.people_detected}</span>
-                        </div>
-                        <div className="border border-slate-100 rounded-xl p-3 bg-slate-50/30">
-                          <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Severity Score</span>
-                          <span className="text-xs font-bold text-slate-800">{selectedIncident.severity_score.toFixed(2)}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* AI PIPELINE METRICS: VERIFICATION, CONFIDENCE, PRIORITY */}
-                  <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm grid grid-cols-1 md:grid-cols-3 gap-6">
-                    {/* Verification */}
-                    <div className="space-y-2 border-r md:border-r-0 border-slate-100 md:pr-4">
-                      <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Verification Engine</span>
-                      <span className={`px-2.5 py-1 text-xs font-bold uppercase rounded border inline-block ${
-                        selectedIncident.verification_status === 'SUPPORTED' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                        selectedIncident.verification_status === 'PARTIALLY_VERIFIED' ? 'bg-yellow-50 text-yellow-800 border-yellow-200' :
-                        selectedIncident.verification_status === 'CONFLICTING' ? 'bg-red-50 text-red-700 border-red-200 animate-pulse' :
-                        selectedIncident.verification_status === 'LOW_CONFIDENCE' ? 'bg-orange-50 text-orange-700 border-orange-200' :
-                        'bg-slate-50 text-slate-600 border-slate-200'
-                      }`}>
-                        {selectedIncident.verification_status}
-                      </span>
-                      <p className="text-[11px] text-slate-600 leading-relaxed mt-2 bg-slate-50/50 p-2.5 border border-slate-100 rounded-lg">
-                        {selectedIncident.verification_explanation || "Pending evidence upload verification."}
-                      </p>
-                    </div>
-
-                    {/* Confidence */}
-                    <div className="space-y-2 border-r md:border-r-0 border-slate-100 md:pr-4">
-                      <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Confidence Rating</span>
-                      <div className="flex items-center gap-2">
-                        <div className="flex-1 bg-slate-100 h-2 rounded-full overflow-hidden">
-                          <div 
-                            className="bg-slate-900 h-full rounded-full transition-all duration-500" 
-                            style={{ width: `${Math.round(selectedIncident.confidence * 100)}%` }}
-                          />
-                        </div>
-                        <span className="text-sm font-bold text-slate-950">{Math.round(selectedIncident.confidence * 100)}%</span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 leading-normal mt-1 bg-slate-50/50 p-2.5 border border-slate-100 rounded-lg">
-                        {selectedIncident.confidence_explanation || "No confidence rating computed yet."}
-                      </p>
-                    </div>
-
-                    {/* Dispatch Priority */}
-                    <div className="space-y-2">
-                      <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Dispatch Priority Code</span>
-                      <span className={`px-2.5 py-1 text-xs font-bold uppercase rounded border inline-block ${
-                        selectedIncident.priority === 'P1' ? 'bg-red-600 text-white border-red-700 font-black' :
-                        selectedIncident.priority === 'P2' ? 'bg-orange-500 text-white border-orange-600' :
-                        'bg-slate-900 text-white border-slate-950'
-                      }`}>
-                        {selectedIncident.priority || "PENDING"}
-                      </span>
-                      <p className="text-[11px] text-slate-600 leading-relaxed mt-2 bg-slate-50/50 p-2.5 border border-slate-100 rounded-lg">
-                        {selectedIncident.priority === 'P1' ? "Immediate dispatch: life safety threat suspected." :
-                         selectedIncident.priority === 'P2' ? "High priority: deploy rapid support responders." :
-                         "Routine dispatch: deploy monitor unit for situational check."}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* AI OBSERVATIONS FEED */}
-                  <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm">
-                    <h3 className="font-bold text-slate-900 mb-4 flex items-center gap-2">
-                      <Compass className="w-5 h-5 text-slate-600" /> Perception Engine — Extracted Observations
-                    </h3>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
-                      <div className="border border-slate-100 rounded-xl p-3.5 bg-slate-50/50 flex flex-col justify-between">
-                        <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Fire Status</span>
-                        <span className={`text-xs font-bold ${aiObs.fire_detected ? 'text-red-600' : 'text-slate-500'}`}>
-                          {aiObs.fire_detected ? "🔥 Active Flames" : "No Flames"}
-                        </span>
-                      </div>
-                      <div className="border border-slate-100 rounded-xl p-3.5 bg-slate-50/50 flex flex-col justify-between">
-                        <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Smoke Status</span>
-                        <span className={`text-xs font-bold ${aiObs.smoke_detected ? 'text-orange-600 animate-pulse' : 'text-slate-500'}`}>
-                          {aiObs.smoke_detected ? "💨 Toxic Plumes" : "No Smoke"}
-                        </span>
-                      </div>
-                      <div className="border border-slate-100 rounded-xl p-3.5 bg-slate-50/50 flex flex-col justify-between">
-                        <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Evacuation</span>
-                        <span className="text-xs font-bold text-slate-800">
-                          {aiObs.evacuation_observed ? "🚶 Active Evac" : "Static Scene"}
-                        </span>
-                      </div>
-                      <div className="border border-slate-100 rounded-xl p-3.5 bg-slate-50/50 flex flex-col justify-between">
-                        <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Target Location</span>
-                        <span className="text-xs font-bold text-slate-800 truncate uppercase">
-                          {aiObs.location_details || "N/A"}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Severity Factor Breakdown */}
-                    <div className="border-t border-slate-100 pt-4">
-                      <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-2">Severity Factor Breakdown — {selectedIncident.severity}</span>
-                      <div className="space-y-1.5">
-                        {aiObs.fire_detected && (
-                          <div className="flex justify-between items-center text-xs">
-                            <span className="text-slate-600">🔥 Active fire / toxic smoke confirmed</span>
-                            <span className="font-black text-red-600">+30 pts</span>
-                          </div>
-                        )}
-                        {aiObs.smoke_detected && !aiObs.fire_detected && (
-                          <div className="flex justify-between items-center text-xs">
-                            <span className="text-slate-600">💨 Heavy smoke detected</span>
-                            <span className="font-black text-orange-600">+15 pts</span>
-                          </div>
-                        )}
-                        {selectedIncident.possible_trapped && (
-                          <div className="flex justify-between items-center text-xs">
-                            <span className="text-slate-600">🚨 Possible trapped individuals reported</span>
-                            <span className="font-black text-red-600">+35 pts</span>
-                          </div>
-                        )}
-                        {selectedIncident.people_detected > 5 && (
-                          <div className="flex justify-between items-center text-xs">
-                            <span className="text-slate-600">👥 Multiple people affected ({selectedIncident.people_detected} detected)</span>
-                            <span className="font-black text-orange-500">+15 pts</span>
-                          </div>
-                        )}
-                        {aiObs.verification_conflicts && aiObs.verification_conflicts.length > 0 && (
-                          <div className="flex justify-between items-center text-xs">
-                            <span className="text-slate-600">⚠️ Evidence conflicts detected ({aiObs.verification_conflicts.length})</span>
-                            <span className="font-black text-yellow-600">−20 pts confidence</span>
-                          </div>
-                        )}
-                        <div className="flex justify-between items-center text-xs border-t border-slate-100 pt-1.5 mt-1">
-                          <span className="font-bold text-slate-900">Final Severity Score</span>
-                          <span className="font-black text-slate-900">{(selectedIncident.severity_score * 100).toFixed(0)} / 100 → {selectedIncident.severity}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Contradiction Flags */}
-                    {aiObs.verification_conflicts && aiObs.verification_conflicts.length > 0 && (
-                      <div className="mt-3 border-t border-slate-100 pt-3">
-                        <span className="text-[10px] uppercase font-bold text-red-500 tracking-wider block mb-2">⚠️ Detected Evidence Contradictions</span>
-                        <div className="space-y-1.5">
-                          {aiObs.verification_conflicts.map((conflict: string, i: number) => (
-                            <div key={i} className="text-[11px] text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">
-                              {conflict}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* AI / RAG DECISION SUPPORT PANEL */}
-                  <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm space-y-5">
-                    <div className="flex justify-between items-center flex-wrap gap-2 border-b border-slate-100 pb-4">
-                      <div className="flex items-center gap-2">
-                        <ShieldAlert className="w-5 h-5 text-red-600 animate-pulse" />
-                        <h3 className="font-bold text-slate-900">RAG Decision Support Center</h3>
-                      </div>
-                      <button
-                        onClick={() => handleRefreshRecommendation(selectedIncident.id)}
-                        disabled={refreshingRec}
-                        className="px-3 py-1.5 text-xs font-bold bg-slate-900 text-white rounded-lg hover:bg-slate-800 disabled:bg-slate-300 transition-all flex items-center gap-1"
-                      >
-                        {refreshingRec ? "Querying RAG..." : "Refresh RAG Prompt"}
-                      </button>
-                    </div>
-
-                    {/* Grounded synthesis details */}
-                    <div className="space-y-4">
-                      <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-4 space-y-3">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs bg-red-600 text-white font-extrabold px-2 py-0.5 rounded tracking-wide uppercase">Grounded SOP</span>
-                          <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider">Suggested response considerations</span>
-                        </div>
-                        
-                        <p className="text-xs text-slate-600 font-medium italic mb-2">
-                          {ragRec.summary}
-                        </p>
-
-                        <ul className="space-y-2.5 text-xs text-slate-700 list-disc pl-5">
-                          {ragRec.recommendations.map((rec, i) => (
-                            <li key={i} className="leading-relaxed">
-                              {rec}
-                            </li>
-                          ))}
-                        </ul>
-
-                        {ragRec.rationale && (
-                          <div className="text-[11px] text-slate-500 border-t border-slate-200/50 pt-2.5 mt-2">
-                            <strong>Rationale:</strong> {ragRec.rationale}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Retrieved Knowledge Base Chunks */}
-                      <div className="space-y-2.5">
-                        <h4 className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Retrieved Knowledge Base Protocols</h4>
-                        {ragRec.retrieved_chunks && ragRec.retrieved_chunks.length > 0 ? (
-                          <div className="space-y-2">
-                            {ragRec.retrieved_chunks.map((chunk, i) => (
-                              <div key={i} className="border border-slate-100 rounded-xl p-3 bg-slate-50/30 text-xs space-y-1.5">
-                                <div className="flex justify-between items-center">
-                                  <span className="font-bold text-slate-800">{chunk.document_name} • {chunk.section}</span>
-                                  <span className="text-[10px] font-black text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-100">
-                                    {chunk.score}% Relevance Match
-                                  </span>
-                                </div>
-                                <p className="text-[11px] text-slate-500 leading-relaxed font-mono bg-white p-2 border border-slate-100 rounded-lg max-h-24 overflow-y-auto">
-                                  {chunk.text}
-                                </p>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <div className="text-center py-4 border border-dashed border-slate-200 rounded-xl text-[11px] text-slate-400">
-                            No retrieved protocol sources found. Refresh the RAG prompt to query the knowledge index.
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right Column: Map, Evidence Upload, Evidence list */}
-                <div className="space-y-6">
-                {/* Micro map container */}
-                <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm h-64">
-                  <IncidentMap 
-                    incidents={[selectedIncident]} 
-                    center={[selectedIncident.latitude, selectedIncident.longitude]}
-                    zoom={14}
-                  />
-                </div>
-
-                {/* Evidence Attachments Panel */}
-                <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm">
-                  <h3 className="font-bold text-slate-900 mb-4 flex items-center gap-2">
-                    <HardDrive className="w-4.5 h-4.5 text-slate-500" /> Evidence Attachments ({selectedIncident.evidence.length})
-                  </h3>
-
-                  {selectedIncident.evidence.length === 0 ? (
-                    <div className="text-center py-6 border-2 border-dashed border-slate-200 rounded-xl">
-                      <span className="text-xs text-slate-400 block mb-1">No evidence attached yet</span>
-                      <span className="text-[10px] text-slate-300">Upload images, video, audio or reports below.</span>
-                    </div>
-                  ) : (
-                    <div className="space-y-2 max-h-72 overflow-y-auto mb-4">
-                      {selectedIncident.evidence.map((ev) => {
-                        let parsedAnalysis: Record<string, any> = { original_filename: 'File' };
-                        try {
-                          if (ev.analysis) parsedAnalysis = JSON.parse(ev.analysis);
-                        } catch {}
-                        const fname = parsedAnalysis.original_filename || ev.file_path.split('/').pop();
-
-                        return (
-                          <details key={ev.id} className="border border-slate-100 rounded-xl bg-slate-50/30 text-xs group">
-                            <summary className="p-3 flex items-center justify-between gap-3 cursor-pointer list-none">
-                              <div className="min-w-0 flex items-center gap-2">
-                                <span className={`shrink-0 px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
-                                  ev.type === 'image' ? 'bg-blue-100 text-blue-700' :
-                                  ev.type === 'video' ? 'bg-purple-100 text-purple-700' :
-                                  ev.type === 'audio' ? 'bg-emerald-100 text-emerald-700' :
-                                  'bg-slate-100 text-slate-600'
-                                }`}>{ev.type}</span>
-                                <span className="font-bold text-slate-700 truncate">{fname}</span>
-                              </div>
-                              <div className="shrink-0 flex items-center gap-2">
-                                {ev.type === 'image' && (
-                                  <a href={`http://localhost:8000${ev.file_path}`} target="_blank" rel="noreferrer"
-                                    className="text-blue-600 hover:text-blue-700 font-semibold flex items-center gap-0.5" onClick={e=>e.stopPropagation()}>
-                                    <Eye className="w-3 h-3" /> View
-                                  </a>
-                                )}
-                                <span className="text-[9px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded">CONF {(ev.confidence * 100).toFixed(0)}%</span>
-                                <span className="text-[10px] text-slate-400">▼</span>
-                              </div>
-                            </summary>
-                            <div className="px-3 pb-3 border-t border-slate-100 mt-1 pt-2 space-y-1">
-                              <span className="text-[9px] uppercase font-bold text-slate-400 block">AI Analysis</span>
-                              {parsedAnalysis.people_detected !== undefined && <p className="text-slate-600">👥 People detected: <strong>{parsedAnalysis.people_detected}</strong></p>}
-                              {parsedAnalysis.vehicles_detected !== undefined && <p className="text-slate-600">🚗 Vehicles detected: <strong>{parsedAnalysis.vehicles_detected}</strong></p>}
-                              {parsedAnalysis.fire_detected !== undefined && <p className="text-slate-600">🔥 Fire: <strong>{parsedAnalysis.fire_detected ? 'Yes' : 'No'}</strong></p>}
-                              {parsedAnalysis.smoke_detected !== undefined && <p className="text-slate-600">💨 Smoke: <strong>{parsedAnalysis.smoke_detected ? 'Yes' : 'No'}</strong></p>}
-                              {parsedAnalysis.transcript && <p className="text-slate-600 italic">💬 "{parsedAnalysis.transcript}"</p>}
-                              {parsedAnalysis.ai_engine_status && <p className="text-[10px] text-slate-400">Engine: {parsedAnalysis.ai_engine_status}</p>}
-                              {parsedAnalysis.processing_status === 'completed' && !parsedAnalysis.people_detected && !parsedAnalysis.transcript && (
-                                <p className="text-slate-400 italic">Analysis complete — no additional structured observations extracted.</p>
-                              )}
-                            </div>
-                          </details>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {/* Upload Evidence Form */}
-                  <form onSubmit={handleUploadEvidence} className="border-t border-slate-100 pt-4 space-y-3">
-                    <h4 className="text-xs font-bold text-slate-700">Attach New Evidence</h4>
-                    
-                    <div>
-                      <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Source</label>
-                      <select 
-                        value={uploadSource} 
-                        onChange={(e) => setUploadSource(e.target.value)}
-                        className="w-full text-xs border border-slate-200 rounded-lg p-2 bg-white"
-                      >
-                        <option value="Civilian Upload">Civilian Upload</option>
-                        <option value="Operator Feed">Operator Feed</option>
-                        <option value="Aerial Drone">Aerial Drone</option>
-                        <option value="Responder Bodycam">Responder Bodycam</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Select File</label>
-                      <input 
-                        type="file" 
-                        required
-                        onChange={(e) => {
-                          if (e.target.files && e.target.files[0]) {
-                            setUploadFile(e.target.files[0]);
-                          }
-                        }}
-                        className="w-full text-xs text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
-                      />
-                    </div>
-
-                    <button 
-                      type="submit" 
-                      disabled={uploading}
-                      className="w-full bg-slate-900 hover:bg-slate-800 text-white py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5"
-                    >
-                      {uploading ? (
-                        <>Uploading...</>
-                      ) : (
-                        <>
-                          <Upload className="w-3.5 h-3.5" />
-                          Upload Evidence
-                        </>
-                      )}
-                    </button>
-                  </form>
-                </div>
-              </div>
-            </div>
-            );
-          })() : view === 'dashboard' ? (
+          {selectedIncident ? (
+            renderIncidentDetails()
+          ) : view === 'dashboard' ? (
             /* ==================================================
                INTELLIGENCE CENTER (DASHBOARD)
                ================================================== */
