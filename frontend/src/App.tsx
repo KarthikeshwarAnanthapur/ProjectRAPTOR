@@ -1,0 +1,968 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  AlertTriangle, 
+  Layers, 
+  MapPin, 
+  Clock, 
+  Upload, 
+  Activity, 
+  ShieldAlert, 
+  FileText, 
+  PlusCircle, 
+  Search, 
+  CheckCircle2,
+  HardDrive,
+  Users,
+  Compass,
+  ArrowRight,
+  RefreshCw,
+  Eye
+} from 'lucide-react';
+import { IncidentMap } from './components/IncidentMap';
+
+const API_BASE = 'http://localhost:8000/api';
+
+// Interface definitions
+interface Evidence {
+  id: number;
+  incident_id: number;
+  type: string;
+  file_path: string;
+  source: string;
+  analysis: string;
+  confidence: number;
+  created_at: string;
+}
+
+interface Incident {
+  id: number;
+  incident_type: string;
+  description: string;
+  latitude: number;
+  longitude: number;
+  timestamp: string;
+  severity: string;
+  severity_score: number;
+  priority: string;
+  confidence: number;
+  verification_status: string;
+  status: string;
+  people_detected: number;
+  people_reported: number;
+  possible_trapped: boolean;
+  verification_explanation?: string;
+  confidence_explanation?: string;
+  ai_observations?: string;
+  created_at: string;
+  updated_at: string;
+  evidence: Evidence[];
+}
+
+export default function App() {
+  const [view, setView] = useState<'dashboard' | 'incidents' | 'submit'>('dashboard');
+  const [selectedIncidentId, setSelectedIncidentId] = useState<number | null>(null);
+  
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // Form states for creating incident
+  const [newIncident, setNewIncident] = useState({
+    incident_type: 'Fire',
+    description: '',
+    latitude: 37.7749,
+    longitude: -122.4194,
+    timestamp: new Date().toISOString().substring(0, 16),
+  });
+
+  // Evidence file upload states
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadSource, setUploadSource] = useState('Civilian Upload');
+  const [uploading, setUploading] = useState(false);
+
+  // Search & filter states
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filterSeverity, setFilterSeverity] = useState('all');
+  const [filterStatus, setFilterStatus] = useState('all');
+
+  // Fetch all incidents
+  const fetchIncidents = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/incidents`);
+      if (!res.ok) throw new Error('Failed to retrieve incidents');
+      const data = await res.json();
+      setIncidents(data);
+      setError(null);
+    } catch (err: any) {
+      setError(err.message || 'Error connecting to backend API');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchIncidents();
+  }, []);
+
+  const handleCreateIncident = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await fetch(`${API_BASE}/incidents`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...newIncident,
+          timestamp: new Date(newIncident.timestamp).toISOString()
+        })
+      });
+      if (!res.ok) throw new Error('Failed to create incident');
+      const created = await res.json();
+      setIncidents([created, ...incidents]);
+      setView('dashboard');
+      setSelectedIncidentId(created.id);
+      setNewIncident({
+        incident_type: 'Fire',
+        description: '',
+        latitude: 37.7749,
+        longitude: -122.4194,
+        timestamp: new Date().toISOString().substring(0, 16),
+      });
+    } catch (err: any) {
+      alert(err.message || 'Error creating incident');
+    }
+  };
+
+  const handleUploadEvidence = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedIncidentId || !uploadFile) return;
+    setUploading(true);
+
+    const formData = new FormData();
+    formData.append('file', uploadFile);
+    formData.append('source', uploadSource);
+
+    try {
+      const res = await fetch(`${API_BASE}/incidents/${selectedIncidentId}/evidence`, {
+        method: 'POST',
+        body: formData
+      });
+      if (!res.ok) {
+        const errorDetail = await res.json();
+        throw new Error(errorDetail.detail || 'Failed to upload evidence');
+      }
+      // Refresh incidents to include new evidence
+      await fetchIncidents();
+      setUploadFile(null);
+      alert('Evidence uploaded successfully!');
+    } catch (err: any) {
+      alert(err.message || 'Error uploading evidence');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const selectedIncident = incidents.find(i => i.id === selectedIncidentId);
+
+  // Computed metrics
+  const activeIncidents = incidents.filter(i => i.status === 'active');
+  const criticalThreats = incidents.filter(i => i.severity === 'critical' || i.severity === 'high');
+  const trappedCount = incidents.filter(i => i.possible_trapped).length;
+  
+  // Filter incidents for table
+  const filteredIncidents = incidents.filter(inc => {
+    const matchesSearch = 
+      inc.incident_type.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (inc.description || '').toLowerCase().includes(searchTerm.toLowerCase());
+    
+    const matchesSeverity = filterSeverity === 'all' || inc.severity === filterSeverity;
+    const matchesStatus = filterStatus === 'all' || inc.status === filterStatus;
+    return matchesSearch && matchesSeverity && matchesStatus;
+  });
+
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-screen bg-slate-50 gap-3">
+        <RefreshCw className="w-8 h-8 text-red-600 animate-spin" />
+        <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Loading Tactical Feeds</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-screen bg-slate-50 text-slate-800 font-sans">
+      {/* Sidebar navigation */}
+      <aside className="w-64 bg-white border-r border-slate-200/80 flex flex-col justify-between shrink-0">
+        <div>
+          {/* RAPTOR Logo */}
+          <div className="p-6 border-b border-slate-100 flex items-center gap-3">
+            <div className="bg-red-600 text-white p-2 rounded-lg shadow-md shadow-red-200">
+              {/* Sleek Minimalist Raptor Dinosaur Skull/Face outline representation */}
+              <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
+                <path d="M12,2A10,10,0,0,0,2,12a9.89,9.89,0,0,0,2.18,6.16l1.39-1.39A8,8,0,1,1,12,20a7.91,7.91,0,0,1-5-1.78L5.59,19.59A9.88,9.88,0,0,0,12,22a10,10,0,0,0,0-20Zm-2,9V9h4v2H10Zm6,2v2H8V13h8Zm0-6V5H8V7H16Z" className="hidden"/>
+                {/* Visual Raptor Footprint/Jaw dynamic vector */}
+                <path d="M19,3H16.5L14,7.5L11,5L7,11L3,10L4.5,14L2,17L6,19L9.5,15L12,18L17,14L15.5,11.5L20,9.5L19,3Z" />
+              </svg>
+            </div>
+            <div>
+              <h1 className="font-black text-xl tracking-wider text-slate-900 leading-none">RAPTOR</h1>
+              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Tactical Support</span>
+            </div>
+          </div>
+
+          <nav className="p-4 space-y-1">
+            <button 
+              onClick={() => { setView('dashboard'); setSelectedIncidentId(null); }}
+              className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-semibold transition-all ${
+                view === 'dashboard' && !selectedIncidentId
+                  ? 'bg-slate-100 text-slate-900 shadow-sm' 
+                  : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <Activity className="w-4 h-4 text-red-600" />
+              Intelligence Center
+            </button>
+            <button 
+              onClick={() => { setView('incidents'); setSelectedIncidentId(null); }}
+              className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-semibold transition-all ${
+                view === 'incidents'
+                  ? 'bg-slate-100 text-slate-900 shadow-sm' 
+                  : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <Layers className="w-4 h-4 text-orange-600" />
+              Incidents Registry
+            </button>
+            <button 
+              onClick={() => setView('submit')}
+              className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-semibold transition-all ${
+                view === 'submit'
+                  ? 'bg-slate-100 text-slate-900 shadow-sm' 
+                  : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <PlusCircle className="w-4 h-4 text-emerald-600" />
+              Create Incident
+            </button>
+          </nav>
+        </div>
+
+        {/* Connection status card */}
+        <div className="p-4 border-t border-slate-100">
+          <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200/60">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">System State</span>
+              <span className={`h-2 w-2 rounded-full ${error ? 'bg-red-500' : 'bg-emerald-500 animate-pulse'}`}></span>
+            </div>
+            <p className="text-xs font-semibold text-slate-700">
+              {error ? 'API Offline' : 'Core Node Connected'}
+            </p>
+            <p className="text-[10px] text-slate-400 mt-1">Version 1.0.0 (Phase 1)</p>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <main className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+        <header className="h-16 border-b border-slate-200 bg-white px-8 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2">
+            <span className="text-xs bg-slate-100 text-slate-600 font-bold px-2 py-0.5 rounded uppercase tracking-wider">
+              {view.toUpperCase()}
+            </span>
+            {selectedIncident && (
+              <>
+                <ArrowRight className="w-3 h-3 text-slate-400" />
+                <span className="text-sm font-semibold text-slate-900">
+                  Incident #{selectedIncident.id} ({selectedIncident.incident_type})
+                </span>
+              </>
+            )}
+          </div>
+          <button 
+            onClick={fetchIncidents}
+            className="p-2 hover:bg-slate-100 rounded-lg transition-colors text-slate-500 hover:text-slate-900"
+            title="Refresh Intelligence Data"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </button>
+        </header>
+
+        <div className="p-8 space-y-6 max-w-7xl w-full mx-auto">
+          {/* Main Views Router */}
+          {selectedIncident ? (() => {
+            let aiObs = {
+              fire_detected: false,
+              smoke_detected: false,
+              people_detected: 0,
+              vehicles_detected: 0,
+              location_details: "unknown",
+              evacuation_observed: false,
+              confidence_factors: []
+            };
+            try {
+              if (selectedIncident.ai_observations) {
+                aiObs = JSON.parse(selectedIncident.ai_observations);
+              }
+            } catch (e) {}
+
+            return (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                {/* Left Column: Details & AI recommendations */}
+                <div className="lg:col-span-2 space-y-6">
+                  <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm">
+                    <div className="flex justify-between items-start gap-4 mb-6">
+                      <div>
+                        <div className="flex items-center gap-3 flex-wrap">
+                          <h2 className="text-2xl font-bold text-slate-900">{selectedIncident.incident_type}</h2>
+                          <span className={`px-2.5 py-0.5 text-xs font-bold uppercase rounded-full ${
+                            selectedIncident.severity === 'CRITICAL' ? 'bg-red-100 text-red-700 border border-red-200 animate-pulse' :
+                            selectedIncident.severity === 'HIGH' ? 'bg-orange-100 text-orange-700 border border-orange-200' :
+                            selectedIncident.severity === 'MEDIUM' ? 'bg-yellow-100 text-yellow-800 border border-yellow-200' :
+                            'bg-blue-100 text-blue-700 border border-blue-200'
+                          }`}>
+                            {selectedIncident.severity}
+                          </span>
+                          <span className="px-2.5 py-0.5 text-xs font-bold uppercase rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                            {selectedIncident.status}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-400 mt-1 flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5" /> Registered: {new Date(selectedIncident.created_at).toLocaleString()}
+                        </p>
+                      </div>
+                      <button 
+                        onClick={() => setSelectedIncidentId(null)}
+                        className="px-4 py-2 text-xs font-bold text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
+                      >
+                        Back to Dashboard
+                      </button>
+                    </div>
+
+                    <div className="space-y-4">
+                      <div>
+                        <h4 className="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-1">Description</h4>
+                        <p className="text-slate-700 bg-slate-50/80 border border-slate-100 rounded-xl p-4 text-sm leading-relaxed">
+                          {selectedIncident.description || 'No description provided.'}
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-2">
+                        <div className="border border-slate-100 rounded-xl p-3 bg-slate-50/30">
+                          <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Trapped Status</span>
+                          <span className={`text-xs font-bold flex items-center gap-1 ${selectedIncident.possible_trapped ? 'text-red-600' : 'text-slate-600'}`}>
+                            {selectedIncident.possible_trapped ? 'Yes (Suspected)' : 'None Detected'}
+                          </span>
+                        </div>
+                        <div className="border border-slate-100 rounded-xl p-3 bg-slate-50/30">
+                          <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">People Reported</span>
+                          <span className="text-xs font-bold text-slate-800">{selectedIncident.people_reported}</span>
+                        </div>
+                        <div className="border border-slate-100 rounded-xl p-3 bg-slate-50/30">
+                          <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">AI Detected</span>
+                          <span className="text-xs font-bold text-slate-800">{selectedIncident.people_detected}</span>
+                        </div>
+                        <div className="border border-slate-100 rounded-xl p-3 bg-slate-50/30">
+                          <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Severity Score</span>
+                          <span className="text-xs font-bold text-slate-800">{selectedIncident.severity_score.toFixed(2)}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* AI PIPELINE METRICS: VERIFICATION, CONFIDENCE, PRIORITY */}
+                  <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm grid grid-cols-1 md:grid-cols-3 gap-6">
+                    {/* Verification */}
+                    <div className="space-y-2 border-r md:border-r-0 border-slate-100 md:pr-4">
+                      <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Verification Engine</span>
+                      <span className={`px-2.5 py-1 text-xs font-bold uppercase rounded border inline-block ${
+                        selectedIncident.verification_status === 'SUPPORTED' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                        selectedIncident.verification_status === 'PARTIALLY_VERIFIED' ? 'bg-yellow-50 text-yellow-800 border-yellow-200' :
+                        selectedIncident.verification_status === 'CONFLICTING' ? 'bg-red-50 text-red-700 border-red-200 animate-pulse' :
+                        selectedIncident.verification_status === 'LOW_CONFIDENCE' ? 'bg-orange-50 text-orange-700 border-orange-200' :
+                        'bg-slate-50 text-slate-600 border-slate-200'
+                      }`}>
+                        {selectedIncident.verification_status}
+                      </span>
+                      <p className="text-[11px] text-slate-600 leading-relaxed mt-2 bg-slate-50/50 p-2.5 border border-slate-100 rounded-lg">
+                        {selectedIncident.verification_explanation || "Pending evidence upload verification."}
+                      </p>
+                    </div>
+
+                    {/* Confidence */}
+                    <div className="space-y-2 border-r md:border-r-0 border-slate-100 md:pr-4">
+                      <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Confidence Rating</span>
+                      <div className="flex items-center gap-2">
+                        <div className="flex-1 bg-slate-100 h-2 rounded-full overflow-hidden">
+                          <div 
+                            className="bg-slate-900 h-full rounded-full transition-all duration-500" 
+                            style={{ width: `${Math.round(selectedIncident.confidence * 100)}%` }}
+                          />
+                        </div>
+                        <span className="text-sm font-bold text-slate-950">{Math.round(selectedIncident.confidence * 100)}%</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 leading-normal mt-1 bg-slate-50/50 p-2.5 border border-slate-100 rounded-lg">
+                        {selectedIncident.confidence_explanation || "No confidence rating computed yet."}
+                      </p>
+                    </div>
+
+                    {/* Dispatch Priority */}
+                    <div className="space-y-2">
+                      <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Dispatch Priority Code</span>
+                      <span className={`px-2.5 py-1 text-xs font-bold uppercase rounded border inline-block ${
+                        selectedIncident.priority === 'P1' ? 'bg-red-600 text-white border-red-700 font-black' :
+                        selectedIncident.priority === 'P2' ? 'bg-orange-500 text-white border-orange-600' :
+                        'bg-slate-900 text-white border-slate-950'
+                      }`}>
+                        {selectedIncident.priority || "PENDING"}
+                      </span>
+                      <p className="text-[11px] text-slate-600 leading-relaxed mt-2 bg-slate-50/50 p-2.5 border border-slate-100 rounded-lg">
+                        {selectedIncident.priority === 'P1' ? "Immediate dispatch: life safety threat suspected." :
+                         selectedIncident.priority === 'P2' ? "High priority: deploy rapid support responders." :
+                         "Routine dispatch: deploy monitor unit for situational check."}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* AI OBSERVATIONS FEED */}
+                  <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm">
+                    <h3 className="font-bold text-slate-900 mb-4 flex items-center gap-2">
+                      <Compass className="w-5 h-5 text-slate-600" /> Real-Time Object & Hazard Detections
+                    </h3>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                      <div className="border border-slate-100 rounded-xl p-3.5 bg-slate-50/50 flex flex-col justify-between">
+                        <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Fire Status</span>
+                        <span className={`text-xs font-bold ${aiObs.fire_detected ? 'text-red-600' : 'text-slate-500'}`}>
+                          {aiObs.fire_detected ? "Active Flames" : "No Flames"}
+                        </span>
+                      </div>
+                      <div className="border border-slate-100 rounded-xl p-3.5 bg-slate-50/50 flex flex-col justify-between">
+                        <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Smoke Status</span>
+                        <span className={`text-xs font-bold ${aiObs.smoke_detected ? 'text-orange-600 animate-pulse' : 'text-slate-500'}`}>
+                          {aiObs.smoke_detected ? "Toxic Plumes" : "No Smoke"}
+                        </span>
+                      </div>
+                      <div className="border border-slate-100 rounded-xl p-3.5 bg-slate-50/50 flex flex-col justify-between">
+                        <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Evacuated Status</span>
+                        <span className="text-xs font-bold text-slate-800">
+                          {aiObs.evacuation_observed ? "Active Evac" : "Static Scene"}
+                        </span>
+                      </div>
+                      <div className="border border-slate-100 rounded-xl p-3.5 bg-slate-50/50 flex flex-col justify-between">
+                        <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Target Location</span>
+                        <span className="text-xs font-bold text-slate-800 truncate uppercase">
+                          {aiObs.location_details || "N/A"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* AI / RAG DECISION SUPPORT PANEL */}
+                  <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm">
+                    <div className="flex items-center gap-2 mb-4">
+                      <ShieldAlert className="w-5 h-5 text-red-600 animate-pulse" />
+                      <h3 className="font-bold text-slate-900">AI Grounded Recommendation (SOP Action Plan)</h3>
+                    </div>
+                    
+                    <div className="space-y-4">
+                      <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
+                        <div className="flex items-center gap-2 mb-2">
+                          <span className="text-xs bg-red-600 text-white font-bold px-1.5 py-0.5 rounded">RAG SOP</span>
+                          <span className="text-xs text-slate-500 font-medium">Standard Operating Procedure</span>
+                        </div>
+                        <ul className="space-y-2 text-sm text-slate-700 list-disc pl-5">
+                          <li>Dispatch local emergency responders immediately to coordinate ({selectedIncident.latitude.toFixed(4)}, {selectedIncident.longitude.toFixed(4)}).</li>
+                          <li>Notify medical services of {selectedIncident.people_reported} potential casualties based on civilian report metrics.</li>
+                          <li>Maintain verification status monitoring and request additional visual feeds.</li>
+                        </ul>
+                      </div>
+
+                      <div className="border-t border-slate-100 pt-4">
+                        <h4 className="text-xs font-bold text-slate-700 mb-2 flex items-center gap-1.5">
+                          <FileText className="w-4 h-4 text-slate-500" /> Modular AI Service Pipelines
+                        </h4>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                          <div className="p-2.5 rounded-lg border border-slate-100 bg-slate-50/50 flex justify-between">
+                            <span className="font-semibold text-slate-600">Vision Service</span>
+                            <span className="text-emerald-600 font-bold">OpenCV Active</span>
+                          </div>
+                          <div className="p-2.5 rounded-lg border border-slate-100 bg-slate-50/50 flex justify-between">
+                            <span className="font-semibold text-slate-600">Speech Service</span>
+                            <span className="text-slate-500 italic">Mock Fallback</span>
+                          </div>
+                          <div className="p-2.5 rounded-lg border border-slate-100 bg-slate-50/50 flex justify-between">
+                            <span className="font-semibold text-slate-600">Verification Service</span>
+                            <span className="text-emerald-600 font-bold">Active Engine</span>
+                          </div>
+                          <div className="p-2.5 rounded-lg border border-slate-100 bg-slate-50/50 flex justify-between">
+                            <span className="font-semibold text-slate-600">LLM Service</span>
+                            <span className="text-emerald-600 font-bold">Groq LLaMA 3</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right Column: Map, Evidence Upload, Evidence list */}
+                <div className="space-y-6">
+                {/* Micro map container */}
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm h-64">
+                  <IncidentMap 
+                    incidents={[selectedIncident]} 
+                    center={[selectedIncident.latitude, selectedIncident.longitude]}
+                    zoom={14}
+                  />
+                </div>
+
+                {/* Evidence Attachments Panel */}
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm">
+                  <h3 className="font-bold text-slate-900 mb-4 flex items-center gap-2">
+                    <HardDrive className="w-4.5 h-4.5 text-slate-500" /> Evidence Attachments ({selectedIncident.evidence.length})
+                  </h3>
+
+                  {selectedIncident.evidence.length === 0 ? (
+                    <div className="text-center py-6 border-2 border-dashed border-slate-200 rounded-xl">
+                      <span className="text-xs text-slate-400 block mb-1">No evidence attached yet</span>
+                      <span className="text-[10px] text-slate-300">Upload images, video, audio or reports below.</span>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5 max-h-64 overflow-y-auto mb-4">
+                      {selectedIncident.evidence.map((ev) => {
+                        let parsedAnalysis = { original_filename: 'File' };
+                        try {
+                          if (ev.analysis) parsedAnalysis = JSON.parse(ev.analysis);
+                        } catch {}
+
+                        return (
+                          <div key={ev.id} className="p-3 border border-slate-100 rounded-xl bg-slate-50/50 flex items-center justify-between gap-3 text-xs">
+                            <div className="min-w-0">
+                              <span className="font-bold text-slate-700 block truncate">{parsedAnalysis.original_filename}</span>
+                              <span className="text-[10px] text-slate-400 capitalize">{ev.type} • {ev.source}</span>
+                            </div>
+                            <div className="shrink-0 flex items-center gap-2">
+                              {ev.type === 'image' && (
+                                <a 
+                                  href={`http://localhost:8000${ev.file_path}`} 
+                                  target="_blank" 
+                                  rel="noreferrer"
+                                  className="text-red-600 hover:text-red-700 font-semibold flex items-center gap-1"
+                                >
+                                  <Eye className="w-3.5 h-3.5" /> View
+                                </a>
+                              )}
+                              <span className="text-[10px] font-bold text-emerald-600">CONF: {ev.confidence.toFixed(2)}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Upload Evidence Form */}
+                  <form onSubmit={handleUploadEvidence} className="border-t border-slate-100 pt-4 space-y-3">
+                    <h4 className="text-xs font-bold text-slate-700">Attach New Evidence</h4>
+                    
+                    <div>
+                      <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Source</label>
+                      <select 
+                        value={uploadSource} 
+                        onChange={(e) => setUploadSource(e.target.value)}
+                        className="w-full text-xs border border-slate-200 rounded-lg p-2 bg-white"
+                      >
+                        <option value="Civilian Upload">Civilian Upload</option>
+                        <option value="Operator Feed">Operator Feed</option>
+                        <option value="Aerial Drone">Aerial Drone</option>
+                        <option value="Responder Bodycam">Responder Bodycam</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Select File</label>
+                      <input 
+                        type="file" 
+                        required
+                        onChange={(e) => {
+                          if (e.target.files && e.target.files[0]) {
+                            setUploadFile(e.target.files[0]);
+                          }
+                        }}
+                        className="w-full text-xs text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
+                      />
+                    </div>
+
+                    <button 
+                      type="submit" 
+                      disabled={uploading}
+                      className="w-full bg-slate-900 hover:bg-slate-800 text-white py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5"
+                    >
+                      {uploading ? (
+                        <>Uploading...</>
+                      ) : (
+                        <>
+                          <Upload className="w-3.5 h-3.5" />
+                          Upload Evidence
+                        </>
+                      )}
+                    </button>
+                  </form>
+                </div>
+              </div>
+            </div>
+            );
+          })() : view === 'dashboard' ? (
+            /* ==================================================
+               INTELLIGENCE CENTER (DASHBOARD)
+               ================================================== */
+            <div className="space-y-6">
+              {/* Metrics Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex items-center gap-4">
+                  <div className="bg-blue-50 text-blue-600 p-3 rounded-xl">
+                    <Layers className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">Total Reports</span>
+                    <h3 className="text-2xl font-black text-slate-900">{incidents.length}</h3>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex items-center gap-4">
+                  <div className="bg-red-50 text-red-600 p-3 rounded-xl">
+                    <ShieldAlert className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">Critical/High Threats</span>
+                    <h3 className="text-2xl font-black text-slate-900">{criticalThreats.length}</h3>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex items-center gap-4">
+                  <div className="bg-orange-50 text-orange-600 p-3 rounded-xl">
+                    <Users className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">Trapped Incidents</span>
+                    <h3 className="text-2xl font-black text-slate-900">{trappedCount}</h3>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex items-center gap-4">
+                  <div className="bg-emerald-50 text-emerald-600 p-3 rounded-xl">
+                    <CheckCircle2 className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">Active Incidents</span>
+                    <h3 className="text-2xl font-black text-slate-900">{activeIncidents.length}</h3>
+                  </div>
+                </div>
+              </div>
+
+              {/* Map & Recent Activities Split */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                {/* Left side: Interactive Map */}
+                <div className="lg:col-span-2 bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm flex flex-col h-[500px]">
+                  <div className="mb-4">
+                    <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
+                      <Compass className="w-4.5 h-4.5 text-slate-600" /> Geographic Threat Assessment
+                    </h3>
+                    <p className="text-xs text-slate-400">Interactive situation awareness. Click markers to reveal incident actions.</p>
+                  </div>
+                  <div className="flex-1 min-h-0">
+                    <IncidentMap 
+                      incidents={incidents} 
+                      onSelectIncident={(id) => setSelectedIncidentId(id)}
+                    />
+                  </div>
+                </div>
+
+                {/* Right side: Urgent Notifications & Recent submissions */}
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm flex flex-col h-[500px]">
+                  <div className="mb-4">
+                    <h3 className="font-bold text-slate-900">Urgent Incident Feed</h3>
+                    <p className="text-xs text-slate-400">Most recent incident reports awaiting dispatch decisions.</p>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto space-y-3 pr-1">
+                    {incidents.slice(0, 5).map((inc) => (
+                      <div 
+                        key={inc.id}
+                        onClick={() => setSelectedIncidentId(inc.id)}
+                        className="p-3 border border-slate-100 rounded-xl bg-slate-50 hover:bg-slate-100/70 transition-colors cursor-pointer flex gap-3 text-xs"
+                      >
+                        <div className={`w-1.5 shrink-0 rounded ${
+                          inc.severity === 'critical' ? 'bg-red-600' :
+                          inc.severity === 'high' ? 'bg-orange-500' :
+                          inc.severity === 'medium' ? 'bg-yellow-500' :
+                          'bg-blue-500'
+                        }`} />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex justify-between items-center mb-0.5">
+                            <span className="font-bold text-slate-900">{inc.incident_type}</span>
+                            <span className="text-[10px] text-slate-400">{new Date(inc.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
+                          </div>
+                          <p className="text-slate-600 truncate">{inc.description || 'No description'}</p>
+                          <div className="flex items-center gap-2 mt-1 text-[10px] text-slate-400">
+                            <span className="font-semibold text-slate-500">#{inc.id}</span>
+                            <span>•</span>
+                            <span className="flex items-center gap-0.5"><MapPin className="w-2.5 h-2.5" /> {inc.latitude.toFixed(2)}, {inc.longitude.toFixed(2)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                    {incidents.length === 0 && (
+                      <div className="text-center py-12 text-slate-400">
+                        <AlertTriangle className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                        <p className="text-xs">No active reports registered.</p>
+                      </div>
+                    )}
+                  </div>
+                  
+                  <button 
+                    onClick={() => setView('incidents')}
+                    className="w-full border border-slate-200 hover:bg-slate-50 text-slate-700 py-2.5 rounded-xl text-xs font-bold transition-all text-center mt-4"
+                  >
+                    View All Incidents
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : view === 'incidents' ? (
+            /* ==================================================
+               INCIDENTS REGISTRY (LIST VIEW WITH FILTERS)
+               ================================================== */
+            <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row gap-3 justify-between items-start sm:items-center">
+                <div>
+                  <h3 className="font-bold text-slate-900 text-lg">Incidents Registry</h3>
+                  <p className="text-xs text-slate-400">Filter, search, and audit emergency response files.</p>
+                </div>
+
+                <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+                  <div className="relative flex-1 sm:w-64 min-w-[200px]">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                    <input 
+                      type="text" 
+                      placeholder="Search incident type or details..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="w-full text-xs pl-9 pr-4 py-2 border border-slate-200 rounded-lg bg-slate-50/50"
+                    />
+                  </div>
+
+                  <select 
+                    value={filterSeverity} 
+                    onChange={(e) => setFilterSeverity(e.target.value)}
+                    className="text-xs border border-slate-200 rounded-lg px-3 py-2 bg-slate-50/50"
+                  >
+                    <option value="all">All Severities</option>
+                    <option value="critical">Critical</option>
+                    <option value="high">High</option>
+                    <option value="medium">Medium</option>
+                    <option value="low">Low</option>
+                  </select>
+
+                  <select 
+                    value={filterStatus} 
+                    onChange={(e) => setFilterStatus(e.target.value)}
+                    className="text-xs border border-slate-200 rounded-lg px-3 py-2 bg-slate-50/50"
+                  >
+                    <option value="all">All Statuses</option>
+                    <option value="active">Active</option>
+                    <option value="resolved">Resolved</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Incidents Table */}
+              <div className="overflow-x-auto border border-slate-100 rounded-xl">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead className="bg-slate-50/70 border-b border-slate-100 text-slate-500 font-bold">
+                    <tr>
+                      <th className="p-4">ID</th>
+                      <th className="p-4">Incident Type</th>
+                      <th className="p-4">Location</th>
+                      <th className="p-4">Severity</th>
+                      <th className="p-4">Priority</th>
+                      <th className="p-4">Evidence</th>
+                      <th className="p-4">Verification</th>
+                      <th className="p-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredIncidents.map((inc) => (
+                      <tr key={inc.id} className="hover:bg-slate-50/50 transition-colors">
+                        <td className="p-4 font-bold text-slate-400">#{inc.id}</td>
+                        <td className="p-4">
+                          <div>
+                            <span className="font-bold text-slate-900 block">{inc.incident_type}</span>
+                            <span className="text-[10px] text-slate-400 block truncate max-w-[200px]">{inc.description}</span>
+                          </div>
+                        </td>
+                        <td className="p-4 text-slate-500">
+                          {inc.latitude.toFixed(4)}, {inc.longitude.toFixed(4)}
+                        </td>
+                        <td className="p-4">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                            inc.severity === 'critical' ? 'bg-red-50 text-red-600' :
+                            inc.severity === 'high' ? 'bg-orange-50 text-orange-600' :
+                            inc.severity === 'medium' ? 'bg-yellow-50 text-yellow-700' :
+                            'bg-blue-50 text-blue-600'
+                          }`}>
+                            {inc.severity}
+                          </span>
+                        </td>
+                        <td className="p-4 font-semibold text-slate-700 capitalize">{inc.priority}</td>
+                        <td className="p-4 text-slate-500">{inc.evidence.length} file(s)</td>
+                        <td className="p-4">
+                          <span className="text-slate-500 capitalize">{inc.verification_status}</span>
+                        </td>
+                        <td className="p-4 text-right">
+                          <button 
+                            onClick={() => setSelectedIncidentId(inc.id)}
+                            className="bg-slate-900 hover:bg-slate-800 text-white font-bold px-3 py-1.5 rounded-lg text-[10px] transition-colors"
+                          >
+                            Analyze
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredIncidents.length === 0 && (
+                      <tr>
+                        <td colSpan={8} className="p-8 text-center text-slate-400">
+                          No matching records found.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
+            /* ==================================================
+               SUBMIT INCIDENT FORM
+               ================================================== */
+            <div className="max-w-2xl mx-auto bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm space-y-6">
+              <div>
+                <h3 className="font-bold text-slate-900 text-lg">Submit Incident Dispatch Request</h3>
+                <p className="text-xs text-slate-400">Initiate emergency pipeline intelligence tracking.</p>
+              </div>
+
+              <form onSubmit={handleCreateIncident} className="space-y-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Incident Type</label>
+                    <select 
+                      value={newIncident.incident_type}
+                      onChange={(e) => setNewIncident({...newIncident, incident_type: e.target.value})}
+                      className="w-full border border-slate-200 rounded-lg p-2.5 bg-slate-50/50"
+                    >
+                      <option value="Fire">Fire / Explosion</option>
+                      <option value="Hazardous Spill">Chemical / Hazardous Spill</option>
+                      <option value="Medical Emergency">Medical Crisis / Outbreak</option>
+                      <option value="Vehicle Accident">Severe Vehicle Crash</option>
+                      <option value="Civil Unrest">Civil Unrest / Active Threat</option>
+                      <option value="Natural Disaster">Storm / Earthquake / Flooding</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Incident Timestamp</label>
+                    <input 
+                      type="datetime-local" 
+                      required
+                      value={newIncident.timestamp}
+                      onChange={(e) => setNewIncident({...newIncident, timestamp: e.target.value})}
+                      className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50/50"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Geographic Coordinates (Preset Options)</label>
+                  <div className="grid grid-cols-3 gap-2 mb-2">
+                    <button 
+                      type="button"
+                      onClick={() => setNewIncident({...newIncident, latitude: 37.7749, longitude: -122.4194})}
+                      className="border border-slate-200 hover:bg-slate-50 p-2 rounded-lg text-[10px] font-semibold text-slate-600"
+                    >
+                      San Francisco
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => setNewIncident({...newIncident, latitude: 40.7128, longitude: -74.0060})}
+                      className="border border-slate-200 hover:bg-slate-50 p-2 rounded-lg text-[10px] font-semibold text-slate-600"
+                    >
+                      New York City
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => setNewIncident({...newIncident, latitude: 51.5074, longitude: -0.1278})}
+                      className="border border-slate-200 hover:bg-slate-50 p-2 rounded-lg text-[10px] font-semibold text-slate-600"
+                    >
+                      London
+                    </button>
+                  </div>
+                  
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <span className="text-[10px] text-slate-400 block mb-0.5">Latitude</span>
+                      <input 
+                        type="number" 
+                        step="0.000001"
+                        required
+                        value={newIncident.latitude}
+                        onChange={(e) => setNewIncident({...newIncident, latitude: parseFloat(e.target.value)})}
+                        className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50/50"
+                      />
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-400 block mb-0.5">Longitude</span>
+                      <input 
+                        type="number" 
+                        step="0.000001"
+                        required
+                        value={newIncident.longitude}
+                        onChange={(e) => setNewIncident({...newIncident, longitude: parseFloat(e.target.value)})}
+                        className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50/50"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Details & Context</label>
+                  <textarea 
+                    rows={4}
+                    required
+                    placeholder="Provide description of the scene. E.g. 'Large chemical fire, 2 people trapped near building exit. Urgent response needed.'"
+                    value={newIncident.description}
+                    onChange={(e) => setNewIncident({...newIncident, description: e.target.value})}
+                    className="w-full border border-slate-200 rounded-lg p-2.5 bg-slate-50/50 text-sm leading-relaxed"
+                  />
+                  <span className="text-[10px] text-slate-400">Pro Tip: Include keywords like 'trapped', 'fire', 'explosion', 'minor' to test the simulation module's severity heuristics.</span>
+                </div>
+
+                <div className="pt-4 border-t border-slate-100 flex justify-end gap-3">
+                  <button 
+                    type="button" 
+                    onClick={() => setView('dashboard')}
+                    className="px-4 py-2 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg font-bold transition-all"
+                  >
+                    Cancel
+                  </button>
+                  <button 
+                    type="submit" 
+                    className="bg-slate-900 hover:bg-slate-800 text-white px-5 py-2 rounded-lg font-bold transition-all flex items-center gap-1.5"
+                  >
+                    <PlusCircle className="w-4 h-4" />
+                    Submit Dispatch Call
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}

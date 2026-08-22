@@ -1,0 +1,28 @@
+# Virtual Environment
+.venv/
+venv/
+ENV/
+
+# Python Cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Local Database
+*.db
+*.db-journal
+
+# Evidence Uploads (Except keep directory)
+backend/app/uploads/*
+!backend/app/uploads/.gitkeep
+
+# Node Dependencies & Build Output
+frontend/node_modules/
+frontend/dist/
+frontend/build/
+
+# Local Environment Settings
+.env
+.env.local
+.env.*.local
