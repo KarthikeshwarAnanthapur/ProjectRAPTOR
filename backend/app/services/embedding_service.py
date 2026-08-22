@@ -5,8 +5,12 @@ from typing import List, Dict, Any
 
 logger = logging.getLogger(__name__)
 
+import os
+
 # Attempt to load sentence-transformers for true vector embeddings if available
 try:
+    if os.getenv("DISABLE_TRANSFORMERS") == "true":
+        raise ImportError("Transformers disabled via environment variable")
     from sentence_transformers import SentenceTransformer
     HAS_SENTENCE_TRANSFORMERS = True
 except ImportError:

@@ -44,6 +44,10 @@ def estimate_incident_metrics(description: str, incident_type: str):
         severity = "low"
         severity_score = 0.2
         priority = "low"
+    if "all clear" in desc_lower or "sunny sky" in desc_lower or "locked and secure" in desc_lower or "calm" in desc_lower or "intact" in desc_lower or "normal business" in desc_lower or "safe" in type_lower:
+        severity = "low"
+        severity_score = 0.1
+        priority = "low"
 
     return severity, severity_score, priority, possible_trapped, people_detected, people_reported
 

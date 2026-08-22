@@ -39,6 +39,7 @@ class VerificationService:
         factors = []
         conflicts = []
 
+        video_gathering = False
         for ev in evidence_summary:
             ev_type = ev.get("type")
             analysis = ev.get("analysis", {})
@@ -53,6 +54,8 @@ class VerificationService:
                 video_people = max(video_people, analysis.get("people_estimate", 0))
                 if analysis.get("fire_detected"):
                     video_fire = True
+                if analysis.get("group_gathering_detected"):
+                    video_gathering = True
             elif ev_type == "audio":
                 has_voice = True
                 if analysis.get("possible_trapped_person"):
@@ -69,6 +72,11 @@ class VerificationService:
                     conflicts.append("Fire reported in text, but visual evidence does not show any fire or smoke.")
                 else:
                     factors.append("Fire presence confirmed by visual analysis.")
+        
+        # Group gathering confirmation
+        has_group_gathering_reported = any(kw in description.lower() or kw in incident_type.lower() for kw in ["crowd", "gathering", "stampede", "riot", "unrest", "protest", "assembly"])
+        if has_group_gathering_reported and video_gathering:
+            factors.append("Group gathering presence confirmed by visual analysis.")
         
         # 2. People scale contradiction (e.g. 100 people reported trapped, but vision only sees 2)
         desc_lower = description.lower()
@@ -117,6 +125,9 @@ class VerificationService:
             status = "LOW_CONFIDENCE"
             explanation = "Only non-visual or generic evidence reports uploaded."
             confidence_delta = -5
+
+        if factors:
+            explanation = explanation + " | " + " | ".join(factors)
 
         return {
             "verification_status": status,
