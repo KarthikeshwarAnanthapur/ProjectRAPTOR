@@ -87,6 +87,8 @@ export default function App() {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterSeverity, setFilterSeverity] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
+  const [mapCenter, setMapCenter] = useState<[number, number]>([37.7749, -122.4194]);
+  const [mapZoom, setMapZoom] = useState<number>(10);
 
   // Fetch all incidents
   const fetchIncidents = async () => {
@@ -106,6 +108,26 @@ export default function App() {
 
   useEffect(() => {
     fetchIncidents();
+    
+    // Retrieve user GPS location to center threat map
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const lat = position.coords.latitude;
+          const lon = position.coords.longitude;
+          setMapCenter([lat, lon]);
+          setMapZoom(13);
+          setNewIncident(prev => ({
+            ...prev,
+            latitude: lat,
+            longitude: lon
+          }));
+        },
+        (error) => {
+          console.warn("Geolocation permission check failed/denied:", error);
+        }
+      );
+    }
   }, []);
 
   const handleCreateIncident = async (e: React.FormEvent) => {
@@ -740,6 +762,8 @@ export default function App() {
                     <IncidentMap 
                       incidents={incidents} 
                       onSelectIncident={(id) => setSelectedIncidentId(id)}
+                      center={mapCenter}
+                      zoom={mapZoom}
                     />
                   </div>
                 </div>
