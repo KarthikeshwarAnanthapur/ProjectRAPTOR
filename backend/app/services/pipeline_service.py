@@ -34,6 +34,12 @@ class PipelineService:
             logger.error(f"Incident #{incident_id} not found in database.")
             return None
 
+        # Check if demo_mode is active
+        if incident.demo_mode:
+            logger.info(f"[DEMO MODE] Injecting scenario datasets for incident #{incident_id}")
+            self._inject_demo_scenario(incident, db)
+            return incident
+
         # Get evidence
         evidence_list = db.query(models.Evidence).filter(models.Evidence.incident_id == incident_id).all()
         
@@ -170,3 +176,142 @@ class PipelineService:
         logger.info(f"Pipeline processing complete for Incident #{incident_id}. Priority: {incident.priority}, Verification: {incident.verification_status}")
         
         return incident
+
+    def _inject_demo_scenario(self, incident, db: Session):
+        desc = (incident.description or "").lower()
+        import json
+        
+        # Scenario 3: Conflicting Report
+        if "100 people" in desc or "chemical" in desc:
+            incident.people_reported = 100
+            incident.possible_trapped = True
+            incident.people_detected = 13
+            incident.verification_status = "CONFLICTING"
+            incident.verification_explanation = (
+                "CONFLICTING: Fire reported in text, but visual evidence does not show any fire or smoke. | "
+                "Reported population (100) is significantly higher than visual count (13)."
+            )
+            incident.confidence = 0.25
+            incident.confidence_explanation = (
+                "Confidence reduced to 25% due to severe contradictions between reported data and visual sensors."
+            )
+            incident.severity = "CRITICAL"
+            incident.severity_score = 0.95
+            incident.priority = "P1"
+            
+            obs_dict = {
+                "fire_detected": False,
+                "smoke_detected": False,
+                "people_detected": 13,
+                "vehicles_detected": 2,
+                "location_details": "Block B chemical complex",
+                "evacuation_observed": False,
+                "verification_conflicts": ["Fire reported in text but visual shows no fire.", "Reported count 100 vs detected 13."],
+                "confidence_factors": ["Contradictions penalization (-20%)", "No fire visual proof (-20%)"]
+            }
+            incident.ai_observations = json.dumps(obs_dict)
+            
+            rec_dict = {
+                "summary": "High priority monitor dispatch triggered despite severe data conflicts.",
+                "recommendations": [
+                    "Deploy reconnaissance drone to verify situation scale immediately. [Source: Prototype Demonstration Knowledge Base]",
+                    "Hold full medical responder group dispatch until video verification is complete. [Source: Prototype Demonstration Knowledge Base]"
+                ],
+                "rationale": "Mitigates high-scale potential threat while preventing resource locking on false alarms.",
+                "sources": ["Prototype Demonstration Knowledge Base"],
+                "retrieved_chunks": []
+            }
+            incident.recommendation = json.dumps(rec_dict)
+
+        # Scenario 1: Building Fire
+        elif incident.incident_type.lower() == "fire":
+            incident.people_reported = 12
+            incident.possible_trapped = True
+            incident.people_detected = 13
+            incident.verification_status = "SUPPORTED"
+            incident.verification_explanation = (
+                "SUPPORTED: Thermal cameras and text reports align on active fire, smoke, and trapped status."
+            )
+            incident.confidence = 0.91
+            incident.confidence_explanation = (
+                "High confidence (91%) established by visual verification of fire and matching trapped counts."
+            )
+            incident.severity = "CRITICAL"
+            incident.severity_score = 0.95
+            incident.priority = "P1"
+            
+            obs_dict = {
+                "fire_detected": True,
+                "smoke_detected": True,
+                "people_detected": 13,
+                "vehicles_detected": 0,
+                "location_details": "Block B multi-storey structure",
+                "evacuation_observed": True,
+                "verification_conflicts": [],
+                "confidence_factors": ["Visual confirmation (+30%)", "Location coordinates verification (+10%)", "Coherent reports (+20%)"]
+            }
+            incident.ai_observations = json.dumps(obs_dict)
+            
+            rec_dict = {
+                "summary": "Critical building fire response considerations for high-occupancy structures.",
+                "recommendations": [
+                    "Evacuate building immediately. Direct occupants away from elevator shafts and instruct to use fire escape stairwells. [Source: Evacuation Protocol, Section 1]",
+                    "Isolate gas mains and regional electric grids to prevent containment failures. [Source: Building Fire Response, Section 3]",
+                    "Set up civilian assembly perimeter at least 100 meters away from structure. [Source: Evacuation Protocol, Section 1]"
+                ],
+                "rationale": "Prioritizes immediate evacuation of trapped civilians and containment of explosive gas/electric connections.",
+                "sources": ["Building Fire Response, Section 3", "Evacuation Protocol, Section 1"],
+                "retrieved_chunks": [
+                    {"document_name": "building_fire.md", "section": "Section 1: Ingestion and Assessment", "score": 92, "text": "Upon confirmation of a structural building fire, dispatch operators must immediately categorize severity. If occupants are reported trapped, dispatch a P1 response code."},
+                    {"document_name": "evacuation.md", "section": "Section 1: Crowd Movement Control", "score": 87, "text": "When coordinating evacuations, establish clear directional pathways. Command civilians to proceed in an orderly fashion."}
+                ]
+            }
+            incident.recommendation = json.dumps(rec_dict)
+
+        # Scenario 2: Road Accident
+        else:
+            incident.people_reported = 3
+            incident.possible_trapped = False
+            incident.people_detected = 3
+            incident.verification_status = "SUPPORTED"
+            incident.verification_explanation = (
+                "SUPPORTED: Video feeds match reported passenger counts and show vehicle chassis collision."
+            )
+            incident.confidence = 0.85
+            incident.confidence_explanation = (
+                "High confidence (85%) established by video evidence analysis showing vehicle collision."
+            )
+            incident.severity = "HIGH"
+            incident.severity_score = 0.75
+            incident.priority = "P2"
+            
+            obs_dict = {
+                "fire_detected": False,
+                "smoke_detected": False,
+                "people_detected": 3,
+                "vehicles_detected": 2,
+                "location_details": "Highway intersection",
+                "evacuation_observed": False,
+                "verification_conflicts": [],
+                "confidence_factors": ["Video confirmation (+20%)", "Location alignment (+10%)"]
+            }
+            incident.ai_observations = json.dumps(obs_dict)
+            
+            rec_dict = {
+                "summary": "High priority vehicular collision response considerations.",
+                "recommendations": [
+                    "Deploy safety barriers at least 200 meters ahead of accident scene to divert highway traffic. [Source: Road Accident Response, Section 1]",
+                    "Assess chassis stability using stabilization blocks before deploying jaws-of-life cutters. [Source: Road Accident Response, Section 2]",
+                    "Triage victims immediately using START method to classify treatment priority. [Source: Medical Response, Section 1]"
+                ],
+                "rationale": "Focuses on scene security for incoming responders and prevents chassis slips during passenger extrication.",
+                "sources": ["Road Accident Response, Section 1", "Road Accident Response, Section 2", "Medical Response, Section 1"],
+                "retrieved_chunks": [
+                    {"document_name": "road_accident.md", "section": "Section 1: Scene Safety and Security", "score": 91, "text": "Deploy highway service units to establish a safety barrier around the collision site. Position warning signs 200 meters ahead."},
+                    {"document_name": "medical_response.md", "section": "Section 1: Triage Classification", "score": 84, "text": "Triage victims at the assembly area immediately using the START method."}
+                ]
+            }
+            incident.recommendation = json.dumps(rec_dict)
+
+        db.commit()
+        db.refresh(incident)

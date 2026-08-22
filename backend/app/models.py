@@ -21,6 +21,7 @@ class Incident(Base):
     people_detected = Column(Integer, default=0, nullable=False)
     people_reported = Column(Integer, default=0, nullable=False)
     possible_trapped = Column(Boolean, default=False, nullable=False)
+    demo_mode = Column(Boolean, default=False, nullable=False)
     verification_explanation = Column(String, default="Pending evidence analysis.", nullable=True)
     confidence_explanation = Column(String, default="Pending calculation.", nullable=True)
     ai_observations = Column(String, default="{}", nullable=True)

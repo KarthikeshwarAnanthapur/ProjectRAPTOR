@@ -31,6 +31,7 @@ class IncidentBase(BaseModel):
     latitude: float
     longitude: float
     timestamp: Optional[datetime] = None
+    demo_mode: Optional[bool] = False
 
 class IncidentCreate(IncidentBase):
     pass
@@ -38,6 +39,7 @@ class IncidentCreate(IncidentBase):
 class IncidentUpdate(BaseModel):
     incident_type: Optional[str] = None
     description: Optional[str] = None
+    demo_mode: Optional[bool] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     severity: Optional[str] = None

@@ -53,6 +53,7 @@ interface Incident {
   confidence_explanation?: string;
   ai_observations?: string;
   recommendation?: string;
+  demo_mode?: boolean;
   created_at: string;
   updated_at: string;
   evidence: Evidence[];
@@ -74,6 +75,7 @@ export default function App() {
     latitude: 37.7749,
     longitude: -122.4194,
     timestamp: new Date().toISOString().substring(0, 16),
+    demo_mode: false
   });
 
   // Evidence file upload states
@@ -128,6 +130,7 @@ export default function App() {
         latitude: 37.7749,
         longitude: -122.4194,
         timestamp: new Date().toISOString().substring(0, 16),
+        demo_mode: false
       });
     } catch (err: any) {
       alert(err.message || 'Error creating incident');
@@ -220,12 +223,11 @@ export default function App() {
         <div>
           {/* RAPTOR Logo */}
           <div className="p-6 border-b border-slate-100 flex items-center gap-3">
-            <div className="bg-red-600 text-white p-2 rounded-lg shadow-md shadow-red-200">
-              {/* Sleek Minimalist Raptor Dinosaur Skull/Face outline representation */}
-              <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
-                <path d="M12,2A10,10,0,0,0,2,12a9.89,9.89,0,0,0,2.18,6.16l1.39-1.39A8,8,0,1,1,12,20a7.91,7.91,0,0,1-5-1.78L5.59,19.59A9.88,9.88,0,0,0,12,22a10,10,0,0,0,0-20Zm-2,9V9h4v2H10Zm6,2v2H8V13h8Zm0-6V5H8V7H16Z" className="hidden"/>
-                {/* Visual Raptor Footprint/Jaw dynamic vector */}
-                <path d="M19,3H16.5L14,7.5L11,5L7,11L3,10L4.5,14L2,17L6,19L9.5,15L12,18L17,14L15.5,11.5L20,9.5L19,3Z" />
+            <div className="bg-slate-950 text-white p-2.5 rounded-xl shadow-sm">
+              {/* Sleek Minimalist Geometric Velociraptor Dinosaur Head Profile */}
+              <svg className="w-5 h-5 fill-none stroke-current" strokeWidth="2.5" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3 14c2.5-1.5 5.5-2 8.5-1.5 1.5.3 3 .8 4.5 1.5 2 1 4 2 6 .5.5-1.5.5-3.5 0-5s-2-2.5-3.5-3c-3-1-6.5-1.5-9.5-1-2 .3-4 .8-5.5 2.5C2.5 9.5 2 11.5 3 14z" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 7.5a1 1 0 100-2 1 1 0 000 2zM15 15.5l-4-2" />
               </svg>
             </div>
             <div>
@@ -362,6 +364,11 @@ export default function App() {
                           <span className="px-2.5 py-0.5 text-xs font-bold uppercase rounded-full bg-slate-100 text-slate-700 border border-slate-200">
                             {selectedIncident.status}
                           </span>
+                          {selectedIncident.demo_mode && (
+                            <span className="px-2.5 py-0.5 text-xs font-black uppercase rounded-full bg-slate-950 text-white border border-slate-900 animate-pulse tracking-wide">
+                              DEMO MODE ACTIVE
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-slate-400 mt-1 flex items-center gap-1">
                           <Clock className="w-3.5 h-3.5" /> Registered: {new Date(selectedIncident.created_at).toLocaleString()}
@@ -759,7 +766,12 @@ export default function App() {
                         }`} />
                         <div className="min-w-0 flex-1">
                           <div className="flex justify-between items-center mb-0.5">
-                            <span className="font-bold text-slate-900">{inc.incident_type}</span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold text-slate-900">{inc.incident_type}</span>
+                              {inc.demo_mode && (
+                                <span className="px-1.5 py-0.5 text-[8px] font-black uppercase rounded bg-slate-950 text-white leading-none tracking-wide">DEMO</span>
+                              )}
+                            </div>
                             <span className="text-[10px] text-slate-400">{new Date(inc.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
                           </div>
                           <p className="text-slate-600 truncate">{inc.description || 'No description'}</p>
@@ -1002,6 +1014,22 @@ export default function App() {
                     className="w-full border border-slate-200 rounded-lg p-2.5 bg-slate-50/50 text-sm leading-relaxed"
                   />
                   <span className="text-[10px] text-slate-400">Pro Tip: Include keywords like 'trapped', 'fire', 'explosion', 'minor' to test the simulation module's severity heuristics.</span>
+                </div>
+
+                <div className="p-3 border border-slate-200 rounded-xl bg-slate-50/50 flex items-center justify-between">
+                  <div>
+                    <h5 className="font-bold text-slate-900">Controlled Demo Mode</h5>
+                    <p className="text-[10px] text-slate-400">Bypasses unstable external LLM/Vision APIs and loads pre-formulated tactical datasets for evaluation.</p>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer">
+                    <input 
+                      type="checkbox" 
+                      checked={newIncident.demo_mode}
+                      onChange={(e) => setNewIncident({...newIncident, demo_mode: e.target.checked})}
+                      className="sr-only peer"
+                    />
+                    <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-slate-900"></div>
+                  </label>
                 </div>
 
                 <div className="pt-4 border-t border-slate-100 flex justify-end gap-3">

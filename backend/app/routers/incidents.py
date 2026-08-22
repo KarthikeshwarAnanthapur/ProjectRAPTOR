@@ -63,6 +63,7 @@ async def create_incident(incident_in: schemas.IncidentCreate, db: Session = Dep
         description=incident_in.description,
         latitude=incident_in.latitude,
         longitude=incident_in.longitude,
+        demo_mode=incident_in.demo_mode,
         timestamp=incident_in.timestamp or datetime.datetime.utcnow(),
         severity=severity,
         severity_score=severity_score,

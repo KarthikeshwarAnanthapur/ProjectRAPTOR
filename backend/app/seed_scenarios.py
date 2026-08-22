@@ -73,7 +73,8 @@ def seed_scenarios():
         "incident_type": "Fire",
         "description": "Large fire breakout at Block B. Heavy black smoke. Several people are running out, but 12 people are still inside.",
         "latitude": 37.7749,
-        "longitude": -122.4194
+        "longitude": -122.4194,
+        "demo_mode": True
     }
     fire_incident = make_request(f"{API_BASE}/incidents", method="POST", data=fire_payload)
     # Upload fire evidence
@@ -85,7 +86,8 @@ def seed_scenarios():
         "incident_type": "Vehicle Accident",
         "description": "Two vehicle crash near main highway intersection. No fire, but minor structural barrier damage. 3 people affected.",
         "latitude": 40.7128,
-        "longitude": -74.0060
+        "longitude": -74.0060,
+        "demo_mode": True
     }
     accident_incident = make_request(f"{API_BASE}/incidents", method="POST", data=accident_payload)
     upload_evidence_file(accident_incident["id"], "accident_scene.mp4", "video/mp4")
@@ -96,7 +98,8 @@ def seed_scenarios():
         "incident_type": "Fire",
         "description": "Urgent! 100 people trapped in major chemical explosion and fire at Block B.",
         "latitude": 51.5074,
-        "longitude": -0.1278
+        "longitude": -0.1278,
+        "demo_mode": True
     }
     conflict_incident = make_request(f"{API_BASE}/incidents", method="POST", data=conflict_payload)
     # Upload conflicting evidence (image showing no fire and only 2 people)
