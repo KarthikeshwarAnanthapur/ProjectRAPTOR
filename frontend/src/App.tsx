@@ -95,6 +95,15 @@ interface Incident {
   timeline_events?: TimelineEvent[];
 }
 
+const subTypesMap: Record<string, string[]> = {
+  'Fire': ['Building Fire', 'Electrical Fire', 'Industrial Fire', 'School Fire'],
+  'Hazardous Spill': ['Chemical Spill', 'Toxic Gas Leak', 'Fuel Leak'],
+  'Medical Emergency': ['Hospital Emergency', 'Medical Crisis / Outbreak'],
+  'Vehicle Accident': ['Major Road Accident', 'Railway Accident'],
+  'Civil Unrest': ['Crowd Crush / Stampede', 'Civil Unrest / Riot'],
+  'Natural Disaster': ['Flash Flood', 'Tree / Road Obstruction', 'Storm Damage']
+};
+
 export default function App() {
   const [view, setView] = useState<'dashboard' | 'incidents' | 'submit'>('dashboard');
   const [selectedIncidentId, setSelectedIncidentId] = useState<number | null>(null);
@@ -105,6 +114,10 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshingRec, setRefreshingRec] = useState(false);
+  const [metricModal, setMetricModal] = useState<{
+    isOpen: boolean;
+    metricType: 'total' | 'critical' | 'trapped' | 'active';
+  } | null>(null);
 
   // Form states for creating incident
   const [newIncident, setNewIncident] = useState({
@@ -115,6 +128,12 @@ export default function App() {
     timestamp: new Date().toISOString().substring(0, 16),
     demo_mode: false
   });
+
+  // Domain selection & creation video states
+  const [selectedDomain, setSelectedDomain] = useState('Fire');
+  const [selectedSubType, setSelectedSubType] = useState('Building Fire');
+  const [manualDomain, setManualDomain] = useState('');
+  const [incidentVideo, setIncidentVideo] = useState<File | null>(null);
 
   // Evidence file upload states
   const [uploadFile, setUploadFile] = useState<File | null>(null);
@@ -172,18 +191,44 @@ export default function App() {
 
   const handleCreateIncident = async (e: React.FormEvent) => {
     e.preventDefault();
+    setUploading(true);
     try {
+      const finalIncidentType = selectedDomain === 'Other' ? (manualDomain || 'Other Incident') : selectedSubType;
+      
       const res = await fetch(`${API_BASE}/incidents`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...newIncident,
+          incident_type: finalIncidentType,
           timestamp: new Date(newIncident.timestamp).toISOString()
         })
       });
       if (!res.ok) throw new Error('Failed to create incident');
       const created = await res.json();
-      setIncidents([created, ...incidents]);
+      
+      let finalCreatedIncident = created;
+      if (incidentVideo) {
+        const formData = new FormData();
+        formData.append('file', incidentVideo);
+        formData.append('source', 'Civilian Upload');
+        
+        const uploadRes = await fetch(`${API_BASE}/incidents/${created.id}/evidence`, {
+          method: 'POST',
+          body: formData
+        });
+        if (!uploadRes.ok) {
+          console.error('Failed to upload creation video');
+        } else {
+          // Fetch updated incident from the database reflecting pipeline analysis
+          const updatedRes = await fetch(`${API_BASE}/incidents/${created.id}`);
+          if (updatedRes.ok) {
+            finalCreatedIncident = await updatedRes.json();
+          }
+        }
+      }
+      
+      setIncidents([finalCreatedIncident, ...incidents]);
       setView('dashboard');
       setSelectedIncidentId(created.id);
       setIncidentTab('overview'); // reset tab on new incident
@@ -195,8 +240,14 @@ export default function App() {
         timestamp: new Date().toISOString().substring(0, 16),
         demo_mode: false
       });
+      setSelectedDomain('Fire');
+      setSelectedSubType('Building Fire');
+      setManualDomain('');
+      setIncidentVideo(null);
     } catch (err: any) {
       alert(err.message || 'Error creating incident');
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -255,8 +306,11 @@ export default function App() {
   const selectedIncident = incidents.find(i => i.id === selectedIncidentId);
 
   // Computed metrics
-  const activeIncidents = incidents.filter(i => i.status === 'active');
-  const criticalThreats = incidents.filter(i => i.severity === 'critical' || i.severity === 'high');
+  const activeIncidents = incidents.filter(i => (i.status || '').toLowerCase() === 'active');
+  const criticalThreats = incidents.filter(i => {
+    const sev = (i.severity || '').toLowerCase();
+    return sev === 'critical' || sev === 'high';
+  });
   const trappedCount = incidents.filter(i => i.possible_trapped).length;
   
   // Filter incidents for table
@@ -265,8 +319,8 @@ export default function App() {
       inc.incident_type.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (inc.description || '').toLowerCase().includes(searchTerm.toLowerCase());
     
-    const matchesSeverity = filterSeverity === 'all' || inc.severity === filterSeverity;
-    const matchesStatus = filterStatus === 'all' || inc.status === filterStatus;
+    const matchesSeverity = filterSeverity === 'all' || inc.severity.toLowerCase() === filterSeverity.toLowerCase();
+    const matchesStatus = filterStatus === 'all' || inc.status.toLowerCase() === filterStatus.toLowerCase();
     return matchesSearch && matchesSeverity && matchesStatus;
   });
 
@@ -885,7 +939,10 @@ export default function App() {
             <div className="space-y-6">
               {/* Metrics Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex items-center gap-4">
+                <div 
+                  onClick={() => setMetricModal({ isOpen: true, metricType: 'total' })}
+                  className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex items-center gap-4 cursor-pointer hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200"
+                >
                   <div className="bg-blue-50 text-blue-600 p-3 rounded-xl">
                     <Layers className="w-6 h-6" />
                   </div>
@@ -895,7 +952,10 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex items-center gap-4">
+                <div 
+                  onClick={() => setMetricModal({ isOpen: true, metricType: 'critical' })}
+                  className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex items-center gap-4 cursor-pointer hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200"
+                >
                   <div className="bg-red-50 text-red-600 p-3 rounded-xl">
                     <ShieldAlert className="w-6 h-6" />
                   </div>
@@ -905,7 +965,10 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex items-center gap-4">
+                <div 
+                  onClick={() => setMetricModal({ isOpen: true, metricType: 'trapped' })}
+                  className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex items-center gap-4 cursor-pointer hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200"
+                >
                   <div className="bg-orange-50 text-orange-600 p-3 rounded-xl">
                     <Users className="w-6 h-6" />
                   </div>
@@ -915,7 +978,10 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex items-center gap-4">
+                <div 
+                  onClick={() => setMetricModal({ isOpen: true, metricType: 'active' })}
+                  className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex items-center gap-4 cursor-pointer hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200"
+                >
                   <div className="bg-emerald-50 text-emerald-600 p-3 rounded-xl">
                     <CheckCircle2 className="w-6 h-6" />
                   </div>
@@ -1127,10 +1193,17 @@ export default function App() {
               <form onSubmit={handleCreateIncident} className="space-y-4 text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Incident Type</label>
+                    <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Incident Domain</label>
                     <select 
-                      value={newIncident.incident_type}
-                      onChange={(e) => setNewIncident({...newIncident, incident_type: e.target.value})}
+                      value={selectedDomain}
+                      onChange={(e) => {
+                        const domain = e.target.value;
+                        setSelectedDomain(domain);
+                        if (domain !== 'Other') {
+                          const subs = subTypesMap[domain];
+                          setSelectedSubType(subs[0]);
+                        }
+                      }}
                       className="w-full border border-slate-200 rounded-lg p-2.5 bg-slate-50/50"
                     >
                       <option value="Fire">Fire / Explosion</option>
@@ -1139,6 +1212,7 @@ export default function App() {
                       <option value="Vehicle Accident">Severe Vehicle Crash</option>
                       <option value="Civil Unrest">Civil Unrest / Active Threat</option>
                       <option value="Natural Disaster">Storm / Earthquake / Flooding</option>
+                      <option value="Other">Manual / Other Domain</option>
                     </select>
                   </div>
 
@@ -1150,6 +1224,49 @@ export default function App() {
                       value={newIncident.timestamp}
                       onChange={(e) => setNewIncident({...newIncident, timestamp: e.target.value})}
                       className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50/50"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {selectedDomain !== 'Other' ? (
+                    <div>
+                      <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Related Option (Sub-Type)</label>
+                      <select 
+                        value={selectedSubType}
+                        onChange={(e) => setSelectedSubType(e.target.value)}
+                        className="w-full border border-slate-200 rounded-lg p-2.5 bg-slate-50/50"
+                      >
+                        {subTypesMap[selectedDomain]?.map((sub) => (
+                          <option key={sub} value={sub}>{sub}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Custom Incident Domain / Type</label>
+                      <input 
+                        type="text"
+                        required
+                        placeholder="e.g. Pipeline Structural Hazard"
+                        value={manualDomain}
+                        onChange={(e) => setManualDomain(e.target.value)}
+                        className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50/50"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Upload Incident Video (Optional)</label>
+                    <input 
+                      type="file" 
+                      accept="video/*"
+                      onChange={(e) => {
+                        if (e.target.files && e.target.files[0]) {
+                          setIncidentVideo(e.target.files[0]);
+                        }
+                      }}
+                      className="w-full text-xs text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
                     />
                   </div>
                 </div>
@@ -1245,16 +1362,24 @@ export default function App() {
                   <button 
                     type="button" 
                     onClick={() => setView('dashboard')}
-                    className="px-4 py-2 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg font-bold transition-all"
+                    disabled={uploading}
+                    className="px-4 py-2 border border-slate-200 hover:bg-slate-550 hover:bg-slate-50 text-slate-600 rounded-lg font-bold transition-all disabled:opacity-50"
                   >
                     Cancel
                   </button>
                   <button 
                     type="submit" 
-                    className="bg-slate-900 hover:bg-slate-800 text-white px-5 py-2 rounded-lg font-bold transition-all flex items-center gap-1.5"
+                    disabled={uploading}
+                    className="bg-slate-900 hover:bg-slate-800 text-white px-5 py-2 rounded-lg font-bold transition-all flex items-center gap-1.5 disabled:opacity-50 min-w-[170px] justify-center"
                   >
-                    <PlusCircle className="w-4 h-4" />
-                    Submit Dispatch Call
+                    {uploading ? (
+                      <>Analyzing & Dispatching...</>
+                    ) : (
+                      <>
+                        <PlusCircle className="w-4 h-4" />
+                        Submit Dispatch Call
+                      </>
+                    )}
                   </button>
                 </div>
               </form>
@@ -1262,6 +1387,227 @@ export default function App() {
           )}
         </div>
       </main>
+      {/* KPI Category Details Modal */}
+      {metricModal && metricModal.isOpen && (() => {
+        const modalIncidents = incidents.filter(i => {
+          const type = metricModal.metricType;
+          if (type === 'total') return true;
+          if (type === 'critical') return (i.severity || '').toLowerCase() === 'critical' || (i.severity || '').toLowerCase() === 'high';
+          if (type === 'trapped') return i.possible_trapped;
+          if (type === 'active') return (i.status || '').toLowerCase() === 'active';
+          return true;
+        });
+
+        const titleMap = {
+          total: 'Total Registered Reports',
+          critical: 'Critical & High Threats Registry',
+          trapped: 'Trapped Civilians Incidents',
+          active: 'Active Emergency Pipeline'
+        };
+
+        // Calculate distributions of severities in this filtered list
+        const criticalCount = modalIncidents.filter(i => (i.severity || '').toLowerCase() === 'critical').length;
+        const highCount = modalIncidents.filter(i => (i.severity || '').toLowerCase() === 'high').length;
+        const mediumCount = modalIncidents.filter(i => (i.severity || '').toLowerCase() === 'medium').length;
+        const lowCount = modalIncidents.filter(i => (i.severity || '').toLowerCase() === 'low').length;
+        
+        // Status distribution
+        const activeCount = modalIncidents.filter(i => (i.status || '').toLowerCase() === 'active').length;
+        const acknowledgedCount = modalIncidents.filter(i => (i.status || '').toLowerCase() === 'acknowledged').length;
+        const escalatedCount = modalIncidents.filter(i => (i.status || '').toLowerCase() === 'escalated').length;
+        const resolvedCount = modalIncidents.filter(i => (i.status || '').toLowerCase() === 'resolved').length;
+
+        return (
+          <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 sm:p-6 overflow-y-auto">
+            <div className="bg-white/95 border border-slate-200/80 rounded-2xl w-full max-w-4xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+              
+              {/* Modal Header */}
+              <div className="p-6 border-b border-slate-100 flex items-center justify-between shrink-0">
+                <div>
+                  <h3 className="font-extrabold text-slate-900 text-lg sm:text-xl flex items-center gap-2">
+                    <Activity className="w-5 h-5 text-red-600" />
+                    {titleMap[metricModal.metricType]}
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">Summary and list of incidents matching the selected metric.</p>
+                </div>
+                <button 
+                  onClick={() => setMetricModal(null)}
+                  className="p-2 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-slate-700 transition-colors"
+                >
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+
+              {/* Modal Content */}
+              <div className="p-6 overflow-y-auto space-y-6">
+                
+                {/* Visual Severity and Status Breakdown Panel */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Severity Distribution */}
+                  <div className="bg-slate-50/50 border border-slate-100 rounded-xl p-4 space-y-3">
+                    <h4 className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Severity Threat Distribution</h4>
+                    <div className="grid grid-cols-4 gap-2">
+                      <div className="bg-white border border-slate-100 p-2.5 rounded-lg text-center">
+                        <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Critical</span>
+                        <span className="text-sm font-black text-red-600">{criticalCount}</span>
+                      </div>
+                      <div className="bg-white border border-slate-100 p-2.5 rounded-lg text-center">
+                        <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">High</span>
+                        <span className="text-sm font-black text-orange-500">{highCount}</span>
+                      </div>
+                      <div className="bg-white border border-slate-100 p-2.5 rounded-lg text-center">
+                        <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Medium</span>
+                        <span className="text-sm font-black text-yellow-600">{mediumCount}</span>
+                      </div>
+                      <div className="bg-white border border-slate-100 p-2.5 rounded-lg text-center">
+                        <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Low</span>
+                        <span className="text-sm font-black text-blue-500">{lowCount}</span>
+                      </div>
+                    </div>
+
+                    {/* Progress bar breakdown */}
+                    <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden flex">
+                      {modalIncidents.length > 0 && (
+                        <>
+                          <div className="bg-red-600 h-full transition-all" style={{ width: `${(criticalCount / modalIncidents.length) * 100}%` }} title="Critical" />
+                          <div className="bg-orange-500 h-full transition-all" style={{ width: `${(highCount / modalIncidents.length) * 100}%` }} title="High" />
+                          <div className="bg-yellow-500 h-full transition-all" style={{ width: `${(mediumCount / modalIncidents.length) * 100}%` }} title="Medium" />
+                          <div className="bg-blue-500 h-full transition-all" style={{ width: `${(lowCount / modalIncidents.length) * 100}%` }} title="Low" />
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Status/Safety Distribution */}
+                  <div className="bg-slate-50/50 border border-slate-100 rounded-xl p-4 space-y-3">
+                    <h4 className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Tactical Safety Status</h4>
+                    <div className="grid grid-cols-4 gap-2">
+                      <div className="bg-white border border-slate-100 p-2.5 rounded-lg text-center" title="Active reporting">
+                        <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Active</span>
+                        <span className="text-sm font-black text-slate-800">{activeCount}</span>
+                      </div>
+                      <div className="bg-white border border-slate-100 p-2.5 rounded-lg text-center" title="Acknowledged by operator">
+                        <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Acked</span>
+                        <span className="text-sm font-black text-slate-800">{acknowledgedCount}</span>
+                      </div>
+                      <div className="bg-white border border-slate-100 p-2.5 rounded-lg text-center" title="Escalated to P1/Critical response">
+                        <span className="text-[10px] text-slate-400 font-bold uppercase block mb-1">Escalated</span>
+                        <span className="text-sm font-black text-slate-800">{escalatedCount}</span>
+                      </div>
+                      <div className="bg-white border border-emerald-100 bg-emerald-50/20 p-2.5 rounded-lg text-center" title="Resolved and declared safe">
+                        <span className="text-[10px] text-emerald-600 font-bold uppercase block mb-1">Safe/Resolved</span>
+                        <span className="text-sm font-black text-emerald-600">{resolvedCount}</span>
+                      </div>
+                    </div>
+
+                    {/* Progress bar breakdown */}
+                    <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden flex">
+                      {modalIncidents.length > 0 && (
+                        <>
+                          <div className="bg-slate-400 h-full transition-all" style={{ width: `${(activeCount / modalIncidents.length) * 100}%` }} />
+                          <div className="bg-blue-400 h-full transition-all" style={{ width: `${(acknowledgedCount / modalIncidents.length) * 100}%` }} />
+                          <div className="bg-orange-400 h-full transition-all" style={{ width: `${(escalatedCount / modalIncidents.length) * 100}%` }} />
+                          <div className="bg-emerald-500 h-full transition-all" style={{ width: `${(resolvedCount / modalIncidents.length) * 100}%` }} />
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* List of matched incidents */}
+                <div className="space-y-3">
+                  <h4 className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Incident Registry matching this category</h4>
+                  <div className="overflow-x-auto border border-slate-100 rounded-xl">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead className="bg-slate-50 border-b border-slate-100 text-slate-500 font-bold">
+                        <tr>
+                          <th className="p-3">ID</th>
+                          <th className="p-3">Incident Type</th>
+                          <th className="p-3">Severity</th>
+                          <th className="p-3">Priority</th>
+                          <th className="p-3">Status</th>
+                          <th className="p-3">Trapped</th>
+                          <th className="p-3 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {modalIncidents.map((inc) => (
+                          <tr key={inc.id} className="hover:bg-slate-50/50 transition-colors">
+                            <td className="p-3 font-bold text-slate-400">#{inc.id}</td>
+                            <td className="p-3">
+                              <div>
+                                <span className="font-bold text-slate-900 block">{inc.incident_type}</span>
+                                <span className="text-[10px] text-slate-400 block truncate max-w-[250px]">{inc.description}</span>
+                              </div>
+                            </td>
+                            <td className="p-3">
+                              <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${
+                                (inc.severity || '').toLowerCase() === 'critical' ? 'bg-red-50 text-red-600 border border-red-100 border-red-200 animate-pulse' :
+                                (inc.severity || '').toLowerCase() === 'high' ? 'bg-orange-50 text-orange-600 border border-orange-200' :
+                                (inc.severity || '').toLowerCase() === 'medium' ? 'bg-yellow-50 text-yellow-700 border border-yellow-200' :
+                                'bg-blue-50 text-blue-600 border border-blue-200'
+                              }`}>
+                                {inc.severity}
+                              </span>
+                            </td>
+                            <td className="p-3 font-semibold text-slate-700">{inc.priority}</td>
+                            <td className="p-3">
+                              <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${
+                                (inc.status || '').toLowerCase() === 'resolved' ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' :
+                                (inc.status || '').toLowerCase() === 'escalated' ? 'bg-orange-50 text-orange-700 border border-orange-100' :
+                                'bg-slate-100 text-slate-600'
+                              }`}>
+                                {inc.status}
+                              </span>
+                            </td>
+                            <td className="p-3">
+                              <span className={`font-semibold ${inc.possible_trapped ? 'text-red-600' : 'text-slate-400'}`}>
+                                {inc.possible_trapped ? '⚠️ Yes' : 'No'}
+                              </span>
+                            </td>
+                            <td className="p-3 text-right">
+                              <button
+                                onClick={() => {
+                                  setSelectedIncidentId(inc.id);
+                                  setMetricModal(null);
+                                }}
+                                className="bg-slate-900 hover:bg-slate-800 text-white font-bold px-3 py-1.5 rounded-lg text-[10px] transition-colors"
+                              >
+                                Analyze
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                        {modalIncidents.length === 0 && (
+                          <tr>
+                            <td colSpan={7} className="p-8 text-center text-slate-400">
+                              No matching incidents found in this category.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                
+              </div>
+              
+              {/* Modal Footer */}
+              <div className="p-4 border-t border-slate-100 bg-slate-50 flex justify-end shrink-0">
+                <button
+                  onClick={() => setMetricModal(null)}
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition-all"
+                >
+                  Close Window
+                </button>
+              </div>
+              
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
