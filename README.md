@@ -112,6 +112,21 @@ npm run dev
 
 ---
 
+## 7. Docker Compose Quickstart (Container Deployment)
+To launch the entire RAPTOR platform (Frontend, Backend, Database) in Docker with a single command:
+1. Ensure Docker is running.
+2. Build and start containers:
+```bash
+docker compose up --build
+```
+3. Access the React dashboard at `http://localhost:5173` and the backend Swagger docs at `http://localhost:8000/docs`.
+4. (Optional) Run the database seeding scenario script inside the running backend container:
+```bash
+docker compose exec backend python app/seed_scenarios.py
+```
+
+---
+
 ## 7. Recommended Hackathon Presentation Flow (3-5 Mins)
 1. **Explain Concept**: Open dashboard and present the active map and priority queue.
 2. **Submit Incident**: Click `Create Incident`, enable **Controlled Demo Mode**, select `Fire / Explosion`, set coordinates to London, and describe: *"Urgent! 100 people trapped in major chemical explosion and fire at Block B."*
