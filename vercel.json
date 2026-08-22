@@ -1,12 +1,18 @@
 {
+  "version": 2,
   "rewrites": [
     {
       "source": "/api/(.*)",
       "destination": "/backend/app/main.py"
-    },
-    {
-      "source": "/uploads/(.*)",
-      "destination": "/backend/app/main.py"
     }
-  ]
+  ],
+  "services": {
+    "frontend": {
+      "root": "frontend"
+    },
+    "backend": {
+      "root": "backend",
+      "entrypoint": "app/main.py"
+    }
+  }
 }

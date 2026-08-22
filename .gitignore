@@ -26,3 +26,5 @@ frontend/build/
 .env
 .env.local
 .env.*.local
+
+.vercel
