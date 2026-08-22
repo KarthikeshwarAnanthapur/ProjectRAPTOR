@@ -15,10 +15,6 @@ from .priority_service import PriorityService
 logger = logging.getLogger(__name__)
 
 class PipelineService:
-    """
-    Central orchestration engine that runs perception tools on new evidence,
-    re-runs verification, and updates incident threat status.
-    """
     def __init__(self):
         self.vision = VisionService()
         self.video = VideoService()
