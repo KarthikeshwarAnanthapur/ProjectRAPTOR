@@ -24,6 +24,7 @@ class SeverityService:
         
         has_fire = "fire" in desc_lower or "smoke" in desc_lower or "explosion" in desc_lower
         has_trapped = "trapped" in desc_lower or "stuck" in desc_lower
+        has_group_gathering = False
         people_reported = 0
         
         # Check evidence files for confirmation
@@ -33,6 +34,8 @@ class SeverityService:
                 has_fire = True
             if analysis.get("possible_trapped_person"):
                 has_trapped = True
+            if analysis.get("group_gathering_detected"):
+                has_group_gathering = True
             people_reported = max(people_reported, analysis.get("people_detected", 0), analysis.get("people_estimate", 0))
 
         reasons = []
@@ -44,6 +47,9 @@ class SeverityService:
         if has_trapped:
             score += 0.35
             reasons.append("Report of trapped individuals.")
+        if has_group_gathering:
+            score += 0.2
+            reasons.append("Group gathering of members detected in video.")
         if people_reported > 5:
             score += 0.15
             reasons.append(f"Multiple casualties/people affected (Count: {people_reported}).")
