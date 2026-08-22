@@ -11,7 +11,12 @@ def make_request(url, method="GET", data=None):
         req.data = json.dumps(data).encode("utf-8")
     try:
         with urllib.request.urlopen(req) as response:
-            return json.loads(response.read().decode("utf-8"))
+            if response.status == 204:
+                return None
+            body = response.read().decode("utf-8")
+            if not body:
+                return None
+            return json.loads(body)
     except Exception as e:
         print(f"Request failed to {url}: {e}")
         raise
@@ -66,6 +71,20 @@ def upload_evidence_file(incident_id, filename, content_type):
 
 def seed_scenarios():
     print("Initiating RAPTOR Incident Seeding...")
+
+    # Clear existing incidents to maintain exactly 31 clean, curated scenarios
+    try:
+        existing = make_request(f"{API_BASE}/incidents")
+        if existing and len(existing) > 0:
+            print(f"Cleaning up {len(existing)} previous reports to maintain 31 clean scenarios...")
+            for inc in existing:
+                try:
+                    make_request(f"{API_BASE}/incidents/{inc['id']}", method="DELETE")
+                except Exception:
+                    pass
+            print("Database reset clean!")
+    except Exception as e:
+        print(f"Cleanup check skipped: {e}")
 
     scenarios = [
         {
@@ -317,6 +336,8 @@ def seed_scenarios():
             "evidence": ("tower_collapse.jpg", "image/jpeg")
         }
     ]
+
+
 
     for i, sc in enumerate(scenarios, 1):
         print(f"\n[SCENARIO {i}/31] Seeding {sc['id_tag']}...")

@@ -15,7 +15,10 @@ import {
   Compass,
   ArrowRight,
   RefreshCw,
-  Eye
+  Eye,
+  Edit2,
+  Trash2,
+  X
 } from 'lucide-react';
 import { IncidentMap } from './components/IncidentMap';
 
@@ -102,6 +105,98 @@ export default function App() {
   const [uploadSource, setUploadSource] = useState('Civilian Upload');
   const [uploading, setUploading] = useState(false);
 
+  // Edit modal states
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editingIncidentId, setEditingIncidentId] = useState<number | null>(null);
+  const [editDomain, setEditDomain] = useState('Fire');
+  const [editSubType, setEditSubType] = useState('Building Fire');
+  const [editManualDomain, setEditManualDomain] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editLatitude, setEditLatitude] = useState(37.7749);
+  const [editLongitude, setEditLongitude] = useState(-122.4194);
+  const [editStatus, setEditStatus] = useState('active');
+  const [editPriority, setEditPriority] = useState('P2');
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const openEditModal = (inc: Incident) => {
+    setEditingIncidentId(inc.id);
+    setEditDescription(inc.description || '');
+    setEditLatitude(inc.latitude);
+    setEditLongitude(inc.longitude);
+    setEditStatus(inc.status || 'active');
+    setEditPriority(inc.priority || 'P2');
+    
+    let foundDomain = 'Other';
+    let foundSub = inc.incident_type;
+    for (const [dom, subs] of Object.entries(subTypesMap)) {
+      if (subs.includes(inc.incident_type)) {
+        foundDomain = dom;
+        foundSub = inc.incident_type;
+        break;
+      }
+    }
+    if (foundDomain !== 'Other') {
+      setEditDomain(foundDomain);
+      setEditSubType(foundSub);
+      setEditManualDomain('');
+    } else {
+      setEditDomain('Other');
+      setEditSubType('Other');
+      setEditManualDomain(inc.incident_type);
+    }
+    setIsEditModalOpen(true);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingIncidentId) return;
+    setSavingEdit(true);
+    try {
+      const finalType = editDomain === 'Other' ? (editManualDomain || 'Other Incident') : editSubType;
+      const payload = {
+        incident_type: finalType,
+        description: editDescription,
+        latitude: editLatitude,
+        longitude: editLongitude,
+        status: editStatus,
+        priority: editPriority
+      };
+
+      const res = await fetch(`${API_BASE}/incidents/${editingIncidentId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) throw new Error('Failed to update incident');
+      const updatedInc: Incident = await res.json();
+
+      setIncidents(prev => prev.map(inc => inc.id === updatedInc.id ? updatedInc : inc));
+      setIsEditModalOpen(false);
+      setEditingIncidentId(null);
+    } catch (err: any) {
+      alert(err.message || 'Error updating incident');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleDeleteIncident = async (id: number, typeName: string) => {
+    if (!window.confirm(`Are you sure you want to delete Incident #${id} (${typeName})? This action cannot be undone.`)) {
+      return;
+    }
+    try {
+      const res = await fetch(`${API_BASE}/incidents/${id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Failed to delete incident');
+      setIncidents(prev => prev.filter(inc => inc.id !== id));
+      if (selectedIncidentId === id) {
+        setSelectedIncidentId(null);
+      }
+    } catch (err: any) {
+      alert(err.message || 'Error deleting incident');
+    }
+  };
+
   // Search & filter states
   const [searchTerm, setSearchTerm] = useState('');
   const [filterSeverity, setFilterSeverity] = useState('all');
@@ -149,6 +244,13 @@ export default function App() {
         }
       );
     }
+
+    // Auto-refresh incidents every 5 seconds so background seed runs update live!
+    const interval = setInterval(() => {
+      fetchIncidents();
+    }, 5000);
+
+    return () => clearInterval(interval);
   }, []);
 
   const handleCreateIncident = async (e: React.FormEvent) => {
@@ -386,10 +488,11 @@ export default function App() {
           </div>
           <button 
             onClick={fetchIncidents}
-            className="p-2 hover:bg-slate-100 rounded-lg transition-colors text-slate-500 hover:text-slate-900"
+            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 font-bold rounded-lg text-xs transition-all flex items-center gap-1.5"
             title="Refresh Intelligence Data"
           >
-            <RefreshCw className="w-4 h-4" />
+            <RefreshCw className="w-3.5 h-3.5 text-slate-600" />
+            <span>Refresh Data</span>
           </button>
         </header>
 
@@ -487,6 +590,20 @@ export default function App() {
                             }}
                             className="px-3 py-1.5 text-[10px] font-black uppercase tracking-wide bg-slate-900 text-white rounded-lg hover:bg-slate-700 transition-all"
                           >Resolve</button>
+                          <button
+                            onClick={() => openEditModal(selectedIncident)}
+                            className="px-3 py-1.5 text-[10px] font-black uppercase tracking-wide bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-all flex items-center gap-1"
+                          >
+                            <Edit2 className="w-3 h-3" />
+                            Edit
+                          </button>
+                          <button
+                            onClick={() => handleDeleteIncident(selectedIncident.id, selectedIncident.incident_type)}
+                            className="px-3 py-1.5 text-[10px] font-black uppercase tracking-wide bg-red-600 text-white rounded-lg hover:bg-red-700 transition-all flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            Delete
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -1108,12 +1225,26 @@ export default function App() {
                         <td className="p-4">
                           <span className="text-slate-500 capitalize">{inc.verification_status}</span>
                         </td>
-                        <td className="p-4 text-right">
+                        <td className="p-4 text-right flex items-center justify-end gap-1.5">
                           <button 
                             onClick={() => setSelectedIncidentId(inc.id)}
                             className="bg-slate-900 hover:bg-slate-800 text-white font-bold px-3 py-1.5 rounded-lg text-[10px] transition-colors"
                           >
                             Analyze
+                          </button>
+                          <button 
+                            onClick={() => openEditModal(inc)}
+                            className="p-1.5 border border-slate-200 hover:bg-slate-100 rounded-lg text-slate-600 transition-colors"
+                            title="Edit Incident"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button 
+                            onClick={() => handleDeleteIncident(inc.id, inc.incident_type)}
+                            className="p-1.5 border border-red-200 hover:bg-red-50 text-red-600 rounded-lg transition-colors"
+                            title="Delete Incident"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </td>
                       </tr>
@@ -1516,7 +1647,7 @@ export default function App() {
                                 {inc.possible_trapped ? '⚠️ Yes' : 'No'}
                               </span>
                             </td>
-                            <td className="p-3 text-right">
+                            <td className="p-3 text-right flex items-center justify-end gap-1.5">
                               <button
                                 onClick={() => {
                                   setSelectedIncidentId(inc.id);
@@ -1525,6 +1656,25 @@ export default function App() {
                                 className="bg-slate-900 hover:bg-slate-800 text-white font-bold px-3 py-1.5 rounded-lg text-[10px] transition-colors"
                               >
                                 Analyze
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setMetricModal(null);
+                                  openEditModal(inc);
+                                }}
+                                className="p-1.5 border border-slate-200 hover:bg-slate-100 rounded-lg text-slate-600 transition-colors"
+                                title="Edit Incident"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => {
+                                  handleDeleteIncident(inc.id, inc.incident_type);
+                                }}
+                                className="p-1.5 border border-red-200 hover:bg-red-50 text-red-600 rounded-lg transition-colors"
+                                title="Delete Incident"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </td>
                           </tr>
@@ -1557,6 +1707,171 @@ export default function App() {
           </div>
         );
       })()}
+
+      {/* Edit Incident Modal */}
+      {isEditModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-xl w-full shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="font-bold text-slate-900 text-lg flex items-center gap-2">
+                  <Edit2 className="w-5 h-5 text-blue-600" />
+                  Edit Incident #{editingIncidentId}
+                </h3>
+                <p className="text-xs text-slate-400">Modify information and automatically re-evaluate threat intelligence.</p>
+              </div>
+              <button 
+                onClick={() => setIsEditModalOpen(false)}
+                className="p-1 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit} className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Incident Domain</label>
+                  <select 
+                    value={editDomain}
+                    onChange={(e) => {
+                      const domain = e.target.value;
+                      setEditDomain(domain);
+                      if (domain !== 'Other') {
+                        const subs = subTypesMap[domain];
+                        setEditSubType(subs[0]);
+                      }
+                    }}
+                    className="w-full border border-slate-200 rounded-lg p-2.5 bg-slate-50/50"
+                  >
+                    <option value="Fire">Fire / Explosion</option>
+                    <option value="Hazardous Spill">Chemical / Hazardous Spill</option>
+                    <option value="Medical Emergency">Medical Crisis / Outbreak</option>
+                    <option value="Vehicle Accident">Severe Vehicle Crash</option>
+                    <option value="Civil Unrest">Civil Unrest / Active Threat</option>
+                    <option value="Natural Disaster">Storm / Earthquake / Flooding</option>
+                    <option value="Other">Manual / Other Domain</option>
+                  </select>
+                </div>
+
+                <div>
+                  {editDomain !== 'Other' ? (
+                    <div>
+                      <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Sub-Type</label>
+                      <select 
+                        value={editSubType}
+                        onChange={(e) => setEditSubType(e.target.value)}
+                        className="w-full border border-slate-200 rounded-lg p-2.5 bg-slate-50/50"
+                      >
+                        {subTypesMap[editDomain]?.map((sub) => (
+                          <option key={sub} value={sub}>{sub}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Custom Type</label>
+                      <input 
+                        type="text"
+                        required
+                        value={editManualDomain}
+                        onChange={(e) => setEditManualDomain(e.target.value)}
+                        className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50/50"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Status</label>
+                  <select 
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value)}
+                    className="w-full border border-slate-200 rounded-lg p-2.5 bg-slate-50/50"
+                  >
+                    <option value="active">Active</option>
+                    <option value="acknowledged">Acknowledged</option>
+                    <option value="escalated">Escalated</option>
+                    <option value="resolved">Resolved</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Dispatch Priority</label>
+                  <select 
+                    value={editPriority}
+                    onChange={(e) => setEditPriority(e.target.value)}
+                    className="w-full border border-slate-200 rounded-lg p-2.5 bg-slate-50/50"
+                  >
+                    <option value="P1">P1 (Immediate)</option>
+                    <option value="P2">P2 (High Support)</option>
+                    <option value="P3">P3 (Standard Monitor)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Geographic Coordinates</label>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <span className="text-[10px] text-slate-400 block mb-0.5">Latitude</span>
+                    <input 
+                      type="number" 
+                      step="0.000001"
+                      required
+                      value={editLatitude}
+                      onChange={(e) => setEditLatitude(parseFloat(e.target.value))}
+                      className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50/50"
+                    />
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block mb-0.5">Longitude</span>
+                    <input 
+                      type="number" 
+                      step="0.000001"
+                      required
+                      value={editLongitude}
+                      onChange={(e) => setEditLongitude(parseFloat(e.target.value))}
+                      className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50/50"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">Details & Context</label>
+                <textarea 
+                  rows={4}
+                  required
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  className="w-full border border-slate-200 rounded-lg p-2.5 bg-slate-50/50 text-sm leading-relaxed"
+                />
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex justify-end gap-3">
+                <button 
+                  type="button" 
+                  onClick={() => setIsEditModalOpen(false)}
+                  disabled={savingEdit}
+                  className="px-4 py-2 border border-slate-200 text-slate-600 rounded-lg font-bold hover:bg-slate-50 transition-all disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button 
+                  type="submit" 
+                  disabled={savingEdit}
+                  className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg font-bold transition-all flex items-center gap-1.5 disabled:opacity-50 min-w-[160px] justify-center"
+                >
+                  {savingEdit ? "Updating & Re-Analyzing..." : "Save & Re-Analyze"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

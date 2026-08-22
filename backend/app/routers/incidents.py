@@ -126,27 +126,49 @@ async def generate_incident_recommendations(id: int, db: Session = Depends(get_d
     db.refresh(incident)
     return incident
 
-from pydantic import BaseModel as PydanticBase
-from typing import Optional
-
-class IncidentStatusUpdate(PydanticBase):
-    status: Optional[str] = None
-    priority: Optional[str] = None
-
 @router.patch("/{id}", response_model=schemas.IncidentResponse)
-def update_incident_status(id: int, update: IncidentStatusUpdate, db: Session = Depends(get_db)):
-    """Update incident status — used by operators to Acknowledge, Escalate, or Resolve."""
+async def update_incident(id: int, update: schemas.IncidentUpdate, db: Session = Depends(get_db)):
+    """Update incident information (type, description, status, priority, coordinates) and re-run AI pipeline if needed."""
     incident = db.query(models.Incident).filter(models.Incident.id == id).first()
     if not incident:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Incident {id} not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Incident with ID {id} not found")
     
-    allowed_statuses = {"active", "acknowledged", "escalated", "resolved"}
-    if update.status and update.status in allowed_statuses:
+    re_analyze = False
+    if update.incident_type is not None and update.incident_type != incident.incident_type:
+        incident.incident_type = update.incident_type
+        re_analyze = True
+    if update.description is not None and update.description != incident.description:
+        incident.description = update.description
+        re_analyze = True
+    if update.latitude is not None:
+        incident.latitude = update.latitude
+    if update.longitude is not None:
+        incident.longitude = update.longitude
+    if update.status is not None:
         incident.status = update.status
-    if update.priority:
+    if update.priority is not None:
         incident.priority = update.priority
-    
+    if update.demo_mode is not None:
+        incident.demo_mode = update.demo_mode
+
     incident.updated_at = datetime.datetime.utcnow()
     db.commit()
     db.refresh(incident)
+    
+    # If description or type changed, re-run intelligence pipeline to update AI observations & recommendations!
+    if re_analyze:
+        await pipeline_service.run_pipeline_for_incident(incident.id, db)
+        db.refresh(incident)
+        
     return incident
+
+@router.delete("/{id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_incident(id: int, db: Session = Depends(get_db)):
+    """Delete an incident record and its associated evidence."""
+    incident = db.query(models.Incident).filter(models.Incident.id == id).first()
+    if not incident:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Incident with ID {id} not found")
+    
+    db.delete(incident)
+    db.commit()
+    return None
