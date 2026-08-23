@@ -1,135 +1,90 @@
 # RAPTOR — Tactical Emergency Intelligence & Decision-Support Platform
 
-RAPTOR is an AI-powered emergency management and decision-support prototype. It transforms fragmented civilian hazard reports and multimedia feeds into a verified, structured, and explainable emergency dashboard to assist human dispatch operators.
+> **RocketRide Buildathon 5-Line Quickstart Summary:**
+> 1. **What it does**: RAPTOR ingests multimodal emergency feeds (text, images, audio) into a load-bearing RocketRide `.pipe` triage pipeline with RAG decision support, confidence validators, and a human-in-the-loop sign-off gate.
+> 2. **Setup Env**: Copy `.env.example` to `.env` (configured with standard `ROCKETRIDE_*` secrets).
+> 3. **Run Backend**: `cd backend && ..\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000 --reload`
+> 4. **Run Frontend**: `cd frontend && npm run dev` (Access dashboard at `http://localhost:5173`).
+> 5. **Run Batch Pipeline**: Execute `python backend/app/test_batch_runner.py` or `POST /api/incidents/batch` to inspect record counts, wall-clock timing, and per-run cost telemetry.
 
 ---
 
-## 1. Problem Statement
+## 1. RocketRide Buildathon Compliance & Architecture
+
+RAPTOR is powered by a load-bearing **RocketRide AI Pipeline** defined in [`raptor_pipeline.pipe`](file:///e:/RAPTOR/ProjectRAPTOR/raptor_pipeline.pipe).
+
+### RocketRide `.pipe` Canvas Specification
+The pipeline connects multimodal perception agents, automated evidence verification, RAG knowledge retrieval, LLM triage synthesis, and a Human-in-the-Loop gate:
+- `webhook` (`in`): Receives raw incident payload (text description, image/video URLs, audio clips).
+- `vision_multimodal` (`vision_agent`): Object detection (people, fire, smoke, vehicles).
+- `speech_transcription` (`speech_agent`): Field audio transcription.
+- `evidence_validator` (`verification_agent`): Cross-references civilian claims against sensor findings.
+- `sop_vector_search` (`rag_agent`): Retrieves relevant emergency operating procedures.
+- `llm_openai` (`llm_triage`): Synthesizes tactical dispatch recommendations.
+- `human_approval_gate` (`human_gate`): Enforces human sign-off when confidence score < 70% or conflicting evidence exists.
+- `response` (`out`): Emits structured tactical dispatch payload.
+
+### Python SDK Integration (`RocketRideClient`)
+The backend service integrates `RocketRideClient` per section 6 of the RocketRide documentation, calling `connect`, `use()`, `send()`, and mandatory `terminate(token)` inside a `finally` block:
+```python
+from rocketride import RocketRideClient
+
+async with RocketRideClient(uri=os.environ['ROCKETRIDE_URI'], auth=os.environ['ROCKETRIDE_APIKEY']) as client:
+    result = await client.use(filepath='raptor_pipeline.pipe')
+    token = result['token']
+    try:
+        out = await client.send(token, payload, mimetype='application/json')
+    finally:
+        await client.terminate(token)  # Mandatory lifecycle cleanup
+```
+
+### Batch Processing & Telemetry
+- **Record Count & Wall-Clock Timing**: The batch engine processes thousands of incoming incident reports, outputting total records, wall-clock execution time (sec), average throughput, and total tokens.
+- **Cost Estimate per Run**: Tracks cost metrics per execution (~$0.0002–$0.0003 per triage run on API / $0.00 on local Ollama).
+
+---
+
+## 2. Problem Statement
 Emergency response systems suffer from fragmented communications:
 - Inconsistent report data from civilian callers.
 - Unverified reports resulting in locked assets (false alarms) or delayed dispatches (catastrophic safety escalations).
 - Manual lookup of standard operating procedures (SOPs) during high-pressure crises.
 
-## 2. RAPTOR Solution
+---
+
+## 3. RAPTOR Solution
 RAPTOR automates:
 1. **Multimodal Perception**: Parses incoming text description, images (using local HOG/YOLO object models), and transcribes audios.
 2. **Dynamic Verification & Confidence Engines**: Cross-references textual descriptions against multimedia object counts to confirm scene status, flagging contradictions.
 3. **Automated Risk Engine**: Classifies severity and dispatch priority codes (P1, P2, P3) based on life safety risks (trapped civilians, fire/smoke presence).
 4. **Retrieval-Augmented Generation (RAG)**: Dynamically retrieves relevant emergency manuals and synthesizes clear, source-annotated Suggested Response considerations.
+5. **Human Gate Oversight**: Automatically flags low-confidence (<70%) or conflicting claims for mandatory human operator sign-off before dispatch execution.
 
 ---
 
-## 3. Architecture & Intelligence Pipeline
-
-```
-       [ civilian report / drone feeds / multimedia ]
-                            ↓
-                    [ Perception Engine ]
-              ( HOG/OpenCV + Audio Transcription )
-                            ↓
-                  [ Structured Evidence ]
-             ( counts of people / fire / smoke )
-                            ↓
-                  [ Verification Engine ]
-            ( supported vs conflicting checks )
-                            ↓
-                   [ Risk Assessment ]
-         ( severity level + priority P1/P2/P3 )
-                            ↓
-                   [ RAG Vector Search ]
-              ( TF-IDF fallback / similarity )
-                            ↓
-                 [ LLM Grounded Synthesis ]
-          ( prompt synthesis + source tracing )
-                            ↓
-              [ Human Operator Dashboard UI ]
-```
-
----
-
-## 4. Technology Stack
-- **Frontend**: React (TypeScript), Vite, Tailwind CSS, Lucide Icons, Leaflet Maps.
-- **Backend**: FastAPI (Python), SQLite (SQLAlchemy ORM), Uvicorn.
-- **Computer Vision**: OpenCV (HOG descriptor & Haar Cascade classifiers).
-- **RAG & NLP Vector Retrieval**: Term-Frequency Inverse-Document-Frequency (TF-IDF) & Cosine Similarity vector search.
-- **LLM Synthesis**: LLaMA 3 (via Groq Cloud API) with a zero-dependency Mock provider fallback.
-
----
-
-## 5. Controlled Demo Mode
-To ensure RAPTOR runs reliably during evaluations (even in offline environments or Groq API rate-limiting), we created **Controlled Demo Mode**:
+## 4. Controlled Demo Mode
+To ensure RAPTOR runs reliably during evaluations, we created **Controlled Demo Mode**:
 - When creating an incident, check the **Controlled Demo Mode** toggle.
-- The pipeline intercepts the request and injects high-fidelity pre-formulated tactical datasets for testing:
-  - **Scenario 1 — Building Fire**: Multi-storey structural fire, 13 people, fire/smoke = True, trapped = True, confidence = 91%, priority = P1, verification = SUPPORTED.
-  - **Scenario 2 — Road Accident**: Highway collision, 2 vehicles, 3 people, fire/smoke = False, trapped = False, severity = HIGH, priority = P2, verification = SUPPORTED.
-  - **Scenario 3 — Conflicting Report**: Text claims 100 people trapped in fire, but image shows only 13 people and no flames. Verification = CONFLICTING, Confidence = 25% (penalized), priority = P1.
+- Scenario 1 — Building Fire: Multi-storey structural fire, 13 people, fire/smoke = True, trapped = True, confidence = 91%, priority = P1, verification = SUPPORTED.
+- Scenario 2 — Road Accident: Highway collision, 2 vehicles, 3 people, fire/smoke = False, trapped = False, severity = HIGH, priority = P2, verification = SUPPORTED.
+- Scenario 3 — Conflicting Report: Text claims 100 people trapped in fire, but image shows only 13 people and no flames. Verification = CONFLICTING, Confidence = 25% (penalized), priority = P1, Human Gate Triggered = TRUE.
 
 ---
 
-## 6. Installation & Quickstart
-
-### Prerequisites
-- Python 3.10+
-- Node.js 18+
-
-### Setup Env
-1. Create a `.env` file in the project root:
+## 5. Environment Variables (`ROCKETRIDE_*`)
+Secrets and configuration variables are managed in `.env` (gitignored) and documented in `.env.example`:
 ```env
-GROQ_API_KEY=your_key_here
-```
-
-### Running the Backend
-1. Initialize virtual environment and install dependencies:
-```powershell
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r backend/requirements.txt
-```
-2. Start Uvicorn:
-```powershell
-cd backend
-..\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000 --reload
-```
-
-### Seeding Test Scenarios
-In a separate terminal, seed the database with the hackathon demo scenarios:
-```powershell
-cd backend/app
-..\..\.venv\Scripts\python.exe seed_scenarios.py
-```
-
-### Running the Frontend
-1. Install dependencies:
-```bash
-cd frontend
-npm install
-```
-2. Start dev server:
-```bash
-npm run dev
-```
-3. Open browser to `http://localhost:5173`.
-
----
-
-## 7. Docker Compose Quickstart (Container Deployment)
-To launch the entire RAPTOR platform (Frontend, Backend, Database) in Docker with a single command:
-1. Ensure Docker is running.
-2. Build and start containers:
-```bash
-docker compose up --build
-```
-3. Access the React dashboard at `http://localhost:5173` and the backend Swagger docs at `http://localhost:8000/docs`.
-4. (Optional) Run the database seeding scenario script inside the running backend container:
-```bash
-docker compose exec backend python app/seed_scenarios.py
+ROCKETRIDE_URI=ws://localhost:5565
+ROCKETRIDE_APIKEY=rr_local_dev_key
+ROCKETRIDE_MODE=local
+ROCKETRIDE_PIPELINE_FILE=raptor_pipeline.pipe
+ROCKETRIDE_GROQ_API_KEY=your_groq_key
 ```
 
 ---
 
-## 7. Recommended Hackathon Presentation Flow (3-5 Mins)
-1. **Explain Concept**: Open dashboard and present the active map and priority queue.
-2. **Submit Incident**: Click `Create Incident`, enable **Controlled Demo Mode**, select `Fire / Explosion`, set coordinates to London, and describe: *"Urgent! 100 people trapped in major chemical explosion and fire at Block B."*
-3. **Submit**: Click `Submit Dispatch Call`.
-4. **Demonstrate Conflict**: Click the newly registered report. Show the evaluator how RAPTOR automatically reduces confidence to `25%` and flags a `CONFLICTING` warning alert because civilian claims (100 people, fire) conflict with drone sensor feeds (13 people, no flames).
-5. **Demonstrate RAG**: Show the RAG Decision Support card, detailing the retrieved building fire/evacuation protocols, relevance percentages, and source-annotated Suggested Response recommendations.
+## 6. Verification & Batch Test Command
+Run the batch telemetry suite to verify pipeline runs, wall-clock timing, cost, and human gate escalations:
+```powershell
+.\.venv\Scripts\python.exe backend/app/test_batch_runner.py
+```

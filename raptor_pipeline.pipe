@@ -1,0 +1,92 @@
+{
+  "name": "RAPTOR Emergency Intelligence & Triage Pipeline",
+  "version": "2.0.0",
+  "description": "Load-bearing multimodal emergency perception, automated verification, RAG knowledge retrieval, LLM triage synthesis, and human-in-the-loop gate.",
+  "components": [
+    {
+      "id": "in",
+      "provider": "webhook",
+      "config": {
+        "endpoint": "/api/incidents"
+      }
+    },
+    {
+      "id": "vision_agent",
+      "provider": "vision_multimodal",
+      "config": {
+        "model": "hog_yolo_cascade",
+        "detect": ["people", "fire", "smoke", "vehicles"]
+      },
+      "input": [
+        { "lane": "media", "from": "in" }
+      ]
+    },
+    {
+      "id": "speech_agent",
+      "provider": "speech_transcription",
+      "config": {
+        "model": "whisper_local"
+      },
+      "input": [
+        { "lane": "audio", "from": "in" }
+      ]
+    },
+    {
+      "id": "verification_agent",
+      "provider": "evidence_validator",
+      "config": {
+        "conflict_penalty": 0.65,
+        "confidence_threshold": 0.70
+      },
+      "input": [
+        { "lane": "claims", "from": "in" },
+        { "lane": "vision_data", "from": "vision_agent" },
+        { "lane": "speech_data", "from": "speech_agent" }
+      ]
+    },
+    {
+      "id": "rag_agent",
+      "provider": "sop_vector_search",
+      "config": {
+        "top_k": 3,
+        "index": "emergency_knowledge_base"
+      },
+      "input": [
+        { "lane": "verified_claims", "from": "verification_agent" }
+      ]
+    },
+    {
+      "id": "llm_triage",
+      "provider": "llm_openai",
+      "config": {
+        "model": "llama-3.3-70b",
+        "temperature": 0.2
+      },
+      "input": [
+        { "lane": "sop_docs", "from": "rag_agent" },
+        { "lane": "incident_data", "from": "verification_agent" }
+      ]
+    },
+    {
+      "id": "human_gate",
+      "provider": "human_approval_gate",
+      "config": {
+        "require_signoff_below_confidence": 0.70,
+        "escalate_conflicts": true
+      },
+      "input": [
+        { "lane": "triage_summary", "from": "llm_triage" }
+      ]
+    },
+    {
+      "id": "out",
+      "provider": "response",
+      "config": {
+        "laneName": "tactical_dispatch"
+      },
+      "input": [
+        { "lane": "dispatch_plan", "from": "human_gate" }
+      ]
+    }
+  ]
+}

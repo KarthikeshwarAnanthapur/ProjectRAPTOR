@@ -19,6 +19,8 @@ from ..services.whatchanged_service import WhatChangedService, SimulationService
 from ..services.afteraction_service import AfterActionService
 from ..services.recommendation_service import RecommendationService
 
+from ..services.batch_service import BatchService
+
 pipeline_service = PipelineService()
 timeline_service = TimelineService()
 claim_service = ClaimService()
@@ -27,6 +29,11 @@ whatchanged_service = WhatChangedService()
 simulation_service = SimulationService()
 afteraction_service = AfterActionService()
 recommendation_service = RecommendationService()
+batch_service = BatchService()
+
+class BatchRequest(PydanticBase):
+    incident_ids: Optional[List[int]] = None
+    all_unprocessed: Optional[bool] = False
 
 
 def estimate_incident_metrics(description: str, incident_type: str):
@@ -187,3 +194,22 @@ def get_incident_resources(id: int, db: Session = Depends(get_db)):
     if not incident:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Incident {id} not found")
     return resource_service.get_resources_for_incident(incident, db)
+
+
+@router.post("/batch")
+async def run_batch_incidents(req: BatchRequest, db: Session = Depends(get_db)):
+    """
+    Batch processing endpoint for RocketRide Buildathon compliance.
+    Executes multiple incidents and returns record count, wall-clock timing, cost, and human gate metrics.
+    """
+    if req.incident_ids:
+        target_ids = req.incident_ids
+    else:
+        incidents = db.query(models.Incident).all()
+        target_ids = [inc.id for inc in incidents]
+
+    if not target_ids:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No incidents found for batch processing.")
+
+    return await batch_service.process_batch(target_ids, db)
+
