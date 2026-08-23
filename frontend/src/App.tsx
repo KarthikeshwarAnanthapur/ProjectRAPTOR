@@ -1161,7 +1161,10 @@ export default function App() {
                         </td>
                         <td className="p-4 text-right">
                           <button 
-                            onClick={() => setSelectedIncidentId(inc.id)}
+                            onClick={() => {
+                              setSelectedIncidentId(inc.id);
+                              setIncidentTab('changes');
+                            }}
                             className="bg-slate-900 hover:bg-slate-800 text-white font-bold px-3 py-1.5 rounded-lg text-[10px] transition-colors"
                           >
                             Analyze
@@ -1571,6 +1574,7 @@ export default function App() {
                               <button
                                 onClick={() => {
                                   setSelectedIncidentId(inc.id);
+                                  setIncidentTab('changes');
                                   setMetricModal(null);
                                 }}
                                 className="bg-slate-900 hover:bg-slate-800 text-white font-bold px-3 py-1.5 rounded-lg text-[10px] transition-colors"

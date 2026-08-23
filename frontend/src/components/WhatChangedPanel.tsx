@@ -68,9 +68,33 @@ export function WhatChangedPanel({ incidentId, apiBase }: WhatChangedPanelProps)
       </h3>
 
       {!data.has_changes ? (
-        <div className="text-center py-6 border-2 border-dashed border-slate-100 rounded-xl">
-          <Minus className="w-7 h-7 text-slate-200 mx-auto mb-2" />
-          <p className="text-xs text-slate-400">No significant changes detected since last assessment.</p>
+        <div className="space-y-4">
+          <div className="text-center py-5 border-2 border-dashed border-slate-100 rounded-xl bg-slate-50/50">
+            <Minus className="w-6 h-6 text-slate-300 mx-auto mb-1.5" />
+            <p className="text-xs font-medium text-slate-500">No delta changes detected since initial AI assessment.</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">Incident parameters are currently stable.</p>
+          </div>
+
+          <div className="bg-slate-50 border border-slate-100 rounded-xl p-4 space-y-2">
+            <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Current Assessed Parameters</h4>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="bg-white p-2.5 rounded-lg border border-slate-100">
+                <span className="text-slate-400 block text-[10px] font-semibold uppercase">Evidence Files</span>
+                <span className="font-bold text-slate-800 text-sm">{data.new_evidence_count} attached</span>
+              </div>
+              <div className="bg-white p-2.5 rounded-lg border border-slate-100">
+                <span className="text-slate-400 block text-[10px] font-semibold uppercase">Claims Recorded</span>
+                <span className="font-bold text-slate-800 text-sm">{data.new_claims_count} active</span>
+              </div>
+            </div>
+          </div>
+
+          {data.ai_summary && (
+            <div className="text-xs text-slate-600 bg-blue-50/60 border border-blue-100 rounded-xl p-3.5 leading-relaxed">
+              <strong className="text-blue-900 block mb-1">Assessment Summary:</strong>
+              {data.ai_summary}
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-3">
